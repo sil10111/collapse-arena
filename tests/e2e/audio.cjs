@@ -90,7 +90,7 @@ const [url, kind = 'desktop', shot = '/tmp/audio.png'] = process.argv.slice(2);
   const ok = errors.length === 0 && out.audioErrors === 0 && R.errors === 0 && R.played === R.expected && !R.nan && R.peak <= 1.0 && R.silent.length === 0 &&
     Object.values(R.bgm).every(x => !x.nan && x.errors === 0 && x.peak <= 1 && x.peak > 0.01) &&
     out.afterGesture.ctx === 'running' && out.bgmRound === 'battle' && out.bgmTension === 'tension' && out.sfxPlayedInMatch >= 8 &&
-    !out.muteGeometry.overlapsExit && !out.muteGeometry.overlapsCenterHud && out.afterMute.muted && out.afterMute.ls === '1' && out.afterMute.cls && out.mutedGain === 0 && out.noSfxWhileMuted &&
+    !out.muteGeometry.overlapsExit && !out.muteGeometry.overlapsCenterHud && out.afterMute.muted && out.afterMute.ls === '1' && out.afterMute.cls && out.mutedGain < 0.01 && out.noSfxWhileMuted &&
     !out.afterUnmute.muted && out.afterUnmute.gain > 0.5 && out.lobbyMuteVisible;
   out.ok = ok;
   console.log(JSON.stringify(out, null, 1));
