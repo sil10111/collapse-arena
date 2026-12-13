@@ -1,0 +1,207 @@
+// 崩塌角斗场 —— 轻量权威服务端（Node.js + ws）
+// 路由：/api/health 与 /moba/api/health；WebSocket：/ws 与 /moba/ws
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
+import { createWorld, tick, snapshot, drainEvents, setInput, TICK_RATE } from '../shared/engine/world.js';
+import { setPrep, pickAugment, rerollAugment, forfeit } from '../shared/engine/matchFlow.js';
+import { C2S, S2C, ERRORS, RULES, PROTOCOL_VERSION, GAME_VERSION } from '../shared/protocol.js';
+
+const PORT = +(process.env.PORT || 3200);
+const HOST = process.env.HOST || '127.0.0.1';
+const STATIC = process.env.STATIC === '1';
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const MAX_CONN = 400, MAX_ROOMS = 150;
+const started = Date.now();
+
+const clients = new Set();
+const rooms = new Map();          // code -> Room
+let queueWaiting = null;          // 快速匹配等待者
+let nextClientId = 1;
+
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
+
+function health() {
+  const mu = process.memoryUsage();
+  return { ok: true, name: 'collapse-arena', version: GAME_VERSION, protocol: PROTOCOL_VERSION, uptime: Math.round((Date.now() - started) / 1000),
+    clients: clients.size, rooms: rooms.size, matches: [...rooms.values()].filter(r => r.world).length,
+    rssMB: Math.round(mu.rss / 1048576 * 10) / 10, heapMB: Math.round(mu.heapUsed / 1048576 * 10) / 10 };
+}
+
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://x');
+  const p = url.pathname;
+  if (p === '/api/health' || p === '/moba/api/health') {
+    res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' });
+    res.end(JSON.stringify(health()));
+    return;
+  }
+  if (STATIC && req.method === 'GET') {
+    let rel = p === '/' ? '/client/index.html' : p.startsWith('/shared/') ? p : '/client' + p;
+    const file = path.normalize(path.join(ROOT, rel));
+    if (file.startsWith(ROOT) && fs.existsSync(file) && fs.statSync(file).isFile()) {
+      res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
+      fs.createReadStream(file).pipe(res);
+      return;
+    }
+  }
+  res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+  res.end('not found');
+});
+
+const wss = new WebSocketServer({ noServer: true, maxPayload: 4096, perMessageDeflate: false });
+server.on('upgrade', (req, socket, head) => {
+  const p = new URL(req.url, 'http://x').pathname;
+  if ((p !== '/ws' && p !== '/moba/ws') || clients.size >= MAX_CONN) { socket.destroy(); return; }
+  wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
+});
+
+function send(ws, obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+function sendErr(ws, msg) { send(ws, { type: S2C.ERROR, msg }); }
+function cleanName(s) { return String(s || '').replace(/[^\p{L}\p{N}_\- ]/gu, '').trim().slice(0, 12) || null; }
+
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function newCode() {
+  for (let i = 0; i < 50; i++) {
+    let c = ''; for (let j = 0; j < 4; j++) c += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+    if (!rooms.has(c)) return c;
+  }
+  return null;
+}
+
+class Room {
+  constructor(code, host) { this.code = code; this.members = [host]; this.world = null; this.ended = false; this.endAt = 0; host.room = this; }
+  start() {
+    const seed = (Math.random() * 2 ** 31) >>> 0;
+    this.world = createWorld({ seed, players: this.members.map((c, i) => ({ name: c.name || ('玩家' + (i + 1)) })) });
+    this.members.forEach((c, i) => {
+      c.slot = i;
+      send(c.ws, { type: S2C.START, slot: i, team: this.world.players[i].teamId, code: this.code, seed, names: this.members.map(m => m.name || '玩家') });
+    });
+    this.lastSnap = -1;
+  }
+  step() {
+    const w = this.world;
+    if (!w) return;
+    tick(w);
+    const snapIdx = Math.floor(w.tick * RULES.snapshotRate / TICK_RATE);
+    if (snapIdx !== this.lastSnap) {
+      this.lastSnap = snapIdx;
+      const msg = JSON.stringify({ type: S2C.SNAP, s: snapshot(w), ev: drainEvents(w) });
+      for (const c of this.members) if (c.ws.readyState === 1) c.ws.send(msg);
+    }
+    if (w.match.phase === 'matchEnd' && !this.ended) { this.ended = true; this.endAt = Date.now() + 8000; }
+  }
+  leave(client, reason = 'left') {
+    const idx = this.members.indexOf(client);
+    if (idx < 0) return;
+    client.room = null;
+    if (this.world && !this.ended) {
+      forfeit(this.world, this.world.players[client.slot].teamId, reason);
+      for (const c of this.members) if (c !== client) send(c.ws, { type: S2C.OPP_LEFT });
+      this.step();
+      this.ended = true; this.endAt = Date.now() + 3000;
+    }
+    this.members.splice(idx, 1);
+    if (!this.members.length || !this.world) this.destroy();
+  }
+  destroy() { for (const c of this.members) c.room = null; this.members = []; rooms.delete(this.code); }
+}
+
+function leaveAll(client, reason) {
+  if (queueWaiting === client) queueWaiting = null;
+  if (client.room) client.room.leave(client, reason);
+}
+
+function handle(client, msg) {
+  const ws = client.ws;
+  switch (msg.type) {
+    case C2S.HELLO: client.name = cleanName(msg.name) || client.name; break;
+    case C2S.PING: send(ws, { type: S2C.PONG, t: msg.t, st: Date.now() }); break;
+    case C2S.QUEUE: {
+      if (msg.mode && msg.mode !== '1v1') return sendErr(ws, ERRORS.MODE_CLOSED);
+      leaveAll(client);
+      if (queueWaiting && queueWaiting !== client && queueWaiting.ws.readyState === 1) {
+        if (rooms.size >= MAX_ROOMS) return sendErr(ws, ERRORS.SERVER_FULL);
+        const other = queueWaiting; queueWaiting = null;
+        const code = newCode();
+        const room = new Room(code, other); room.members.push(client); client.room = room;
+        rooms.set(code, room); room.start();
+      } else { queueWaiting = client; send(ws, { type: S2C.QUEUED }); }
+      break;
+    }
+    case C2S.CANCEL: leaveAll(client); send(ws, { type: S2C.CANCELLED }); break;
+    case C2S.CREATE: {
+      leaveAll(client);
+      if (rooms.size >= MAX_ROOMS) return sendErr(ws, ERRORS.SERVER_FULL);
+      const code = newCode();
+      if (!code) return sendErr(ws, ERRORS.SERVER_FULL);
+      rooms.set(code, new Room(code, client));
+      send(ws, { type: S2C.ROOM, code });
+      break;
+    }
+    case C2S.JOIN: {
+      const code = String(msg.code || '').toUpperCase();
+      if (!/^[A-Z0-9]{4}$/.test(code)) return sendErr(ws, ERRORS.BAD_CODE);
+      const room = rooms.get(code);
+      if (!room || room.world) return sendErr(ws, ERRORS.ROOM_NOT_FOUND);
+      if (room.members.includes(client)) return;
+      if (room.members.length >= 2) return sendErr(ws, ERRORS.ROOM_FULL);
+      leaveAll(client);
+      room.members.push(client); client.room = room;
+      room.start();
+      break;
+    }
+    case C2S.LEAVE: leaveAll(client); break;
+    case C2S.PREP: if (client.room?.world) setPrep(client.room.world, client.slot, { heroId: msg.heroId, passiveId: msg.passiveId, ready: msg.ready }); break;
+    case C2S.AUG_PICK: if (client.room?.world) pickAugment(client.room.world, client.slot, String(msg.id)); break;
+    case C2S.AUG_REROLL: if (client.room?.world) rerollAugment(client.room.world, client.slot); break;
+    case C2S.INPUT: {
+      const w = client.room?.world;
+      if (!w) return;
+      const num = v => (Number.isFinite(+v) ? Math.max(-1e3, Math.min(1e3, +v)) : 0);
+      const acts = Array.isArray(msg.acts) ? msg.acts.slice(0, 4).map(a => ({ slot: String(a.slot), ax: num(a.ax), ay: num(a.ay), seq: a.seq | 0 })) : [];
+      setInput(w, client.slot, { mx: num(msg.mx), my: num(msg.my), ax: num(msg.ax), ay: num(msg.ay), acts });
+      break;
+    }
+  }
+}
+
+wss.on('connection', ws => {
+  const client = { id: nextClientId++, ws, name: null, room: null, slot: 0, alive: true, budget: 120 };
+  clients.add(client);
+  send(ws, { type: S2C.WELCOME, id: client.id, v: PROTOCOL_VERSION, game: GAME_VERSION });
+  ws.on('pong', () => { client.alive = true; });
+  ws.on('message', data => {
+    if (--client.budget < 0) return;                 // 简单限流：每秒约 120 条
+    let msg; try { msg = JSON.parse(data); } catch { return; }
+    if (msg && typeof msg.type === 'string') { try { handle(client, msg); } catch (e) { console.error('handle error', e); } }
+  });
+  ws.on('close', () => { leaveAll(client, 'left'); clients.delete(client); });
+  ws.on('error', () => {});
+});
+
+// 固定 30Hz 主循环（带漂移补偿）
+const STEP = 1000 / TICK_RATE;
+let last = performance.now(), acc = 0;
+setInterval(() => {
+  const now = performance.now();
+  acc += Math.min(250, now - last); last = now;
+  while (acc >= STEP) {
+    acc -= STEP;
+    for (const room of rooms.values()) {
+      try { room.step(); } catch (e) { console.error('room step error', room.code, e); room.destroy(); }
+      if (room.ended && Date.now() > room.endAt) room.destroy();
+    }
+  }
+}, STEP / 2);
+
+setInterval(() => { for (const c of clients) c.budget = 120; }, 1000);
+setInterval(() => {
+  for (const c of clients) { if (!c.alive) { c.ws.terminate(); continue; } c.alive = false; try { c.ws.ping(); } catch {} }
+  for (const room of rooms.values()) if (!room.world && room.members.every(m => m.ws.readyState !== 1)) room.destroy();
+}, 20000);
+
+server.listen(PORT, HOST, () => console.log(`[collapse-arena] listening on ${HOST}:${PORT}${STATIC ? ' (static)' : ''}`));

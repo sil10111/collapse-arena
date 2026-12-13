@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0a0f1c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>崩塌角斗场 · Collapse Arena</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%230a0f1c' stroke='%2338bdf8' stroke-width='5'/%3E%3Cpath d='M18 46 46 18' stroke='%23f8fafc' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div id="hud" class="hidden">
+  <div class="hud-l"><i id="net-dot" class="dot"></i><span id="net-txt"></span><span id="hud-mode" class="muted"></span></div>
+  <div class="hud-c">
+    <div class="pips" id="pips0"></div>
+    <div class="hud-time"><b id="hud-timer">0:20</b><small id="hud-round">准备阶段</small></div>
+    <div class="pips" id="pips1"></div>
+  </div>
+  <div class="hud-r"><button id="btn-exit" class="ghost">退出</button></div>
+</div>
+
+<div id="debug" class="debug hidden collapsed">
+  <button class="dbg-toggle">调试 ▸</button>
+  <div class="dbg-body">
+    <label><input type="checkbox" id="dbg-cd"> 无限冷却</label>
+    <label><input type="checkbox" id="dbg-hit"> 判定范围</label>
+    <button id="dbg-reset" class="ghost">重置回合</button>
+    <div class="dbg-log" id="dbg-log"></div>
+  </div>
+</div>
+
+<div id="controls" class="hidden"></div>
+<div id="banner" class="banner"></div>
+<div id="overlay"></div>
+
+<section id="lobby">
+  <div class="lobby-inner">
+    <header class="brand">
+      <h1>崩塌角斗场</h1>
+      <p>COLLAPSE ARENA · 无塔 · 无经济 · BO3 缩圈对决</p>
+    </header>
+    <div id="srv" class="status wait"><i class="dot"></i><span>正在连接服务器…</span></div>
+    <div class="modes">
+      <article class="mode">
+        <div class="tag">1v1</div>
+        <h2>AI 训练</h2>
+        <p>与 AI 剑客对练，熟悉技能与地图。离线可玩，附调试面板。</p>
+        <div class="seg" id="ai-level"><button data-lv="easy">入门</button><button data-lv="normal" class="on">标准</button><button data-lv="hard">进阶</button></div>
+        <button class="btn primary" id="btn-ai">开始训练</button>
+      </article>
+      <article class="mode">
+        <div class="tag">1v1</div>
+        <h2>在线对决</h2>
+        <p>真人实时对战，服务器权威判定。</p>
+        <button class="btn primary" id="btn-quick">快速匹配</button>
+        <div class="row"><button class="btn" id="btn-create">创建房间</button><input id="room-code" maxlength="4" placeholder="房间码" autocomplete="off" autocapitalize="characters"><button class="btn" id="btn-join">加入</button></div>
+        <div class="mm" id="mm"></div>
+      </article>
+      <article class="mode soon" id="m-soon">
+        <div class="tag">3v3</div>
+        <h2>团队角斗场</h2>
+        <p>三人小队协同作战，传递控制、衔接连招。</p>
+        <div class="soon-badge">即将开放 · 敬请期待</div>
+      </article>
+    </div>
+    <footer>__BUILD__ · 持续更新中 · 横屏体验更佳 · 桌面：WASD 移动 / 鼠标瞄准 / J·Q·E·R 出招</footer>
+  </div>
+</section>
+
+<div id="rotate"><div><b>请横屏游玩</b><span>旋转设备以获得最佳体验</span></div></div>
+<div id="toast"></div>
+<script type="module" src="./main.js"></script>
+</body>
+</html>

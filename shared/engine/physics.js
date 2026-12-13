@@ -1,0 +1,143 @@
+// 物理：扫掠圆碰撞（石柱 + 外墙）、单一位移仲裁器、单位分离
+import { DT, norm } from './core.js';
+import { recompute } from './statusSystem.js';
+
+const SUBSTEP = 0.4; // 子步长 = 半径 * 0.4，保证不穿模
+
+/** 把圆推出石柱并限制在外墙内；返回第一个接触信息 */
+export function resolveStatic(map, u, r = u.radius) {
+  let hit = null;
+  for (let iter = 0; iter < 3; iter++) {
+    let moved = false;
+    for (const p of map.pillars) {
+      const dx = u.x - p.x, dy = u.y - p.y;
+      const d = Math.hypot(dx, dy);
+      const min = p.r + r;
+      if (d < min - 1e-9) {
+        const nx = d > 1e-6 ? dx / d : 1, ny = d > 1e-6 ? dy / d : 0;
+        u.x = p.x + nx * min; u.y = p.y + ny * min;
+        if (!hit) hit = { kind: 'pillar', nx, ny, x: p.x + nx * p.r, y: p.y + ny * p.r };
+        moved = true;
+      }
+    }
+    const d = Math.hypot(u.x, u.y);
+    const max = map.radius - r;
+    if (d > max + 1e-9) {
+      const nx = u.x / d, ny = u.y / d;
+      u.x = nx * max; u.y = ny * max;
+      if (!hit) hit = { kind: 'wall', nx: -nx, ny: -ny, x: nx * map.radius, y: ny * map.radius };
+      moved = true;
+    }
+    if (!moved) break;
+  }
+  return hit;
+}
+
+/** 扫掠移动：拆分为小步并逐步解算碰撞 */
+export function sweepMove(map, u, dx, dy, stopOnHit = false) {
+  const dist = Math.hypot(dx, dy);
+  if (!(dist > 1e-9)) return { hit: resolveStatic(map, u), moved: 0 };
+  const steps = Math.max(1, Math.ceil(dist / (u.radius * SUBSTEP)));
+  const sx = dx / steps, sy = dy / steps;
+  let hit = null, moved = 0;
+  for (let i = 0; i < steps; i++) {
+    const ox = u.x, oy = u.y;
+    u.x += sx; u.y += sy;
+    const h = resolveStatic(map, u);
+    moved += Math.hypot(u.x - ox, u.y - oy);
+    if (h) { hit = hit || h; if (stopOnHit) break; }
+  }
+  return { hit, moved };
+}
+
+export const easeOut = s => 1 - (1 - s) * (1 - s);
+
+/** 位移仲裁：强制位移（击退/牵引） > 技能突进 > 普通移动，每个单位每帧只取一种 */
+export function arbiter(w) {
+  for (const u of w.units) {
+    if (u.dead) continue;
+    if (u.forced) { moveForced(w, u); continue; }
+    if (u.dash) { moveDash(w, u); continue; }
+    moveNormal(w, u);
+  }
+  separateUnits(w);
+}
+
+function endForced(w, u) {
+  u.forced = null;
+  u.statuses = u.statuses.filter(s => s.type !== 'knockback' && s.type !== 'pull');
+  recompute(w, u);
+}
+
+function moveForced(w, u) {
+  const f = u.forced;
+  const T = Math.max(f.dur, 1e-3);
+  const t0 = f.t, t1 = Math.min(T, f.t + DT);
+  f.t = t1;
+  const delta = f.dist * (easeOut(t1 / T) - easeOut(t0 / T));
+  const speed = delta / DT;
+  if (delta > 1e-9) {
+    const steps = Math.max(1, Math.ceil(delta / (u.radius * SUBSTEP)));
+    const sx = f.dirX * delta / steps, sy = f.dirY * delta / steps;
+    for (let i = 0; i < steps; i++) {
+      u.x += sx; u.y += sy;
+      const h = resolveStatic(w.map, u);
+      if (h) {
+        const into = -(f.dirX * h.nx + f.dirY * h.ny);
+        if (into > 0.2) {
+          if (!f.slammed) {
+            f.slammed = true;
+            if (speed >= w.map.wallSlamMinSpeed) w.fx.onWallSlam(w, u, f, h, speed);
+          }
+          if (u.forced === f) endForced(w, u);
+          return;
+        }
+      }
+    }
+  }
+  if (f.t >= T - 1e-9 && u.forced === f) endForced(w, u);
+}
+
+function moveDash(w, u) {
+  const d = u.dash;
+  const ok = d.kind === 'lunge' ? u.flags.canMove : u.flags.canDash;
+  if (!ok) { u.dash = null; w.fx.onDashEnd(w, u, true, d); return; }
+  const step = Math.min(d.speed * DT, d.remaining);
+  const x0 = u.x, y0 = u.y;
+  const r = sweepMove(w.map, u, d.dirX * step, d.dirY * step, true);
+  d.remaining -= step;
+  if (d.sweep) w.fx.dashSweep(w, u, x0, y0, u.x, u.y, d);
+  if (u.dash === d && (r.hit || d.remaining <= 0.01)) { u.dash = null; w.fx.onDashEnd(w, u, false, d); }
+}
+
+function moveNormal(w, u) {
+  if (!u.flags.canMove) return;
+  const mv = u.move;
+  if (!mv || (mv.x === 0 && mv.y === 0)) return;
+  const mult = u.cast ? (u.cast.moveMult ?? 1) : 1;
+  const sp = u.flags.moveSpeed * mult;
+  if (sp <= 0) return;
+  sweepMove(w.map, u, mv.x * sp * DT, mv.y * sp * DT, false);
+  if (!u.cast) u.facing = Math.atan2(mv.y, mv.x);
+}
+
+/** 单位之间的软分离（防止重叠），分离后重新解算静态碰撞 */
+export function separateUnits(w) {
+  const us = w.units;
+  for (let i = 0; i < us.length; i++) {
+    for (let j = i + 1; j < us.length; j++) {
+      const a = us[i], b = us[j];
+      if (a.dead || b.dead) continue;
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const d = Math.hypot(dx, dy);
+      const min = a.radius + b.radius;
+      if (d < min) {
+        const n = d > 1e-6 ? norm(dx, dy) : { x: 1, y: 0 };
+        const push = (min - d) / 2;
+        a.x -= n.x * push; a.y -= n.y * push;
+        b.x += n.x * push; b.y += n.y * push;
+        resolveStatic(w.map, a); resolveStatic(w.map, b);
+      }
+    }
+  }
+}

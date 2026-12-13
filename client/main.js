@@ -1,0 +1,413 @@
+// 崩塌角斗场 —— 客户端入口：大厅、会话（本地 AI / 在线）、HUD 与覆盖层
+import { createWorld, tick, snapshot, drainEvents, setInput, DT } from '../shared/engine/world.js';
+import { setPrep, pickAugment, rerollAugment, debugResetRound } from '../shared/engine/matchFlow.js';
+import { createAI, aiThink, AI_LEVELS } from '../shared/engine/ai.js';
+import { resolveStatic } from '../shared/engine/physics.js';
+import { HEROES, DEFAULT_HERO } from '../shared/config/heroes/index.js';
+import { MAPS } from '../shared/config/maps.js';
+import { AUGMENT_BY_ID } from '../shared/config/augments.js';
+import { C2S, S2C, RULES } from '../shared/protocol.js';
+import { Net, resolveServerUrl } from './net.js';
+import { Controls } from './controls.js';
+import { Renderer, COLORS } from './render.js';
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const STATUS_NAME = { stun: '眩晕', knockup: '击飞', knockback: '击退', pull: '牵引', silence: '沉默', root: '定身', disarm: '缴械', slow: '减速', amp: '破甲', dot: '持续伤害', unstoppable: '霸体', untargetable: '不可选中', haste: '加速', tenacity: '韧性', dmgReduce: '减伤', rune: '锋芒', cleanseGrace: '净化', dmg: '伤害' };
+
+// ---------------- 插值 ----------------
+function lerpAngle(a, b, t) { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return a + d * t; }
+function interp(a, b, t) {
+  if (!a || !b || a === b) return b;
+  t = Math.max(0, Math.min(1, t));
+  const am = new Map(a.u.map(u => [u.id, u]));
+  const pm = new Map(a.pr.map(p => [p.id, p]));
+  return { ...b,
+    u: b.u.map(ub => { const ua = am.get(ub.id); if (!ua || Math.hypot(ub.x - ua.x, ub.y - ua.y) > 260) return ub; return { ...ub, x: ua.x + (ub.x - ua.x) * t, y: ua.y + (ub.y - ua.y) * t, f: lerpAngle(ua.f, ub.f, t) }; }),
+    pr: b.pr.map(pb => { const pa = pm.get(pb.id); return pa ? { ...pb, x: pa.x + (pb.x - pa.x) * t, y: pa.y + (pb.y - pa.y) * t } : pb; }),
+  };
+}
+
+// ---------------- 会话 ----------------
+class LocalSession {
+  constructor(level) {
+    const seed = (Math.random() * 2 ** 31) >>> 0;
+    this.mode = 'ai'; this.mySlot = 0; this.myTeam = 0; this.level = level;
+    this.w = createWorld({ seed, players: [{ name: '你' }, { name: 'AI · ' + AI_LEVELS[level].name, isAI: true }] });
+    this.ai = createAI(level, 1, seed + 7);
+    this.acc = 0; this.cur = snapshot(this.w); this.prev = this.cur; this.pending = [];
+  }
+  update(dt, ctl) { this.acc += Math.min(dt, 0.1); while (this.acc >= DT) { this.acc -= DT; this.step(ctl); } }
+  step(ctl) {
+    const s = ctl.sample();
+    setInput(this.w, 0, { ...s, acts: ctl.takeActs() });
+    setInput(this.w, 1, aiThink(this.ai, this.w));
+    tick(this.w);
+    this.prev = this.cur; this.cur = snapshot(this.w);
+    for (const e of drainEvents(this.w)) this.pending.push(e);
+  }
+  view() { return interp(this.prev, this.cur, this.acc / DT); }
+  takeEvents() { const e = this.pending; this.pending = []; return e; }
+  refresh() { this.cur = snapshot(this.w); this.prev = this.cur; }
+  prep(passiveId, ready) { setPrep(this.w, 0, { heroId: DEFAULT_HERO, passiveId, ready }); this.refresh(); }
+  pick(id) { pickAugment(this.w, 0, id); this.refresh(); }
+  reroll() { rerollAugment(this.w, 0); this.refresh(); }
+  close() {}
+}
+
+class RemoteSession {
+  constructor(net, start) {
+    this.net = net; this.mode = 'pvp'; this.mySlot = start.slot; this.myTeam = start.team; this.code = start.code;
+    this.snaps = []; this.pending = []; this.sendAcc = 0; this.own = null; this.lastSample = null; this.closed = false;
+    net.on(S2C.SNAP, m => this.onSnap(m));
+  }
+  onSnap(m) {
+    if (this.closed) return;
+    m.s.recv = performance.now();
+    this.snaps.push(m.s); if (this.snaps.length > 40) this.snaps.shift();
+    for (const e of m.ev || []) this.pending.push(e);
+  }
+  update(dt, ctl) {
+    this.sendAcc += dt;
+    if (this.sendAcc >= 1 / 30) {
+      this.sendAcc = Math.min(this.sendAcc - 1 / 30, 1 / 30);
+      const s = ctl.sample(); this.lastSample = s;
+      this.net.send({ type: C2S.INPUT, mx: +s.mx.toFixed(3), my: +s.my.toFixed(3), ax: +s.ax.toFixed(3), ay: +s.ay.toFixed(3), acts: ctl.takeActs() });
+    }
+  }
+  view(now) {
+    if (!this.snaps.length) return null;
+    const latest = this.snaps[this.snaps.length - 1];
+    const est = latest.t + (now - latest.recv) / 1000 * 30;
+    const rt = est - 3;                          // 约 100ms 插值延迟
+    let v = latest;
+    for (let i = this.snaps.length - 1; i > 0; i--) {
+      const a = this.snaps[i - 1], b = this.snaps[i];
+      if (a.t <= rt && rt <= b.t) { v = interp(a, b, (rt - a.t) / Math.max(1, b.t - a.t)); break; }
+    }
+    if (v === latest) v = { ...latest, u: latest.u.map(u => ({ ...u })) };
+    // 自己：基于最新快照的轻量预测 + 柔和校正（无硬拉回）
+    const lu = latest.u.find(u => u.s === this.mySlot);
+    const vu = lu && v.u.find(u => u.id === lu.id);
+    if (lu && vu) {
+      let tx = lu.x, ty = lu.y;
+      const mv = this.lastSample;
+      if (lu.cmv && !lu.c && !lu.mv && mv && latest.ph === 'round') {
+        const ext = Math.min(0.12, (now - latest.recv) / 1000 + this.net.rtt / 2000);
+        const tmp = { x: tx + mv.mx * lu.ms * ext, y: ty + mv.my * lu.ms * ext, radius: lu.r };
+        resolveStatic(MAPS.shatterRing, tmp); tx = tmp.x; ty = tmp.y;
+      }
+      if (!this.own || this.own.id !== lu.id || Math.hypot(tx - this.own.x, ty - this.own.y) > 180) this.own = { id: lu.id, x: tx, y: ty };
+      else { const k = lu.mv ? 0.55 : 0.32; this.own.x += (tx - this.own.x) * k; this.own.y += (ty - this.own.y) * k; }
+      Object.assign(vu, { ...lu, x: this.own.x, y: this.own.y });
+    }
+    return v;
+  }
+  takeEvents() { const e = this.pending; this.pending = []; return e; }
+  prep(passiveId, ready) { this.net.send({ type: C2S.PREP, heroId: DEFAULT_HERO, passiveId, ready }); }
+  pick(id) { this.net.send({ type: C2S.AUG_PICK, id }); }
+  reroll() { this.net.send({ type: C2S.AUG_REROLL }); }
+  close() { if (!this.closed) { this.closed = true; this.net.send({ type: C2S.LEAVE }); } }
+}
+
+// ---------------- 应用 ----------------
+const app = {
+  session: null, level: 'normal', selPassive: null, uiKey: '', hudKey: '', lastView: null, hitstopUntil: 0,
+  debug: { open: false, hitbox: false }, log: [], mm: null, exitArmed: 0, wsConnectedOnce: false,
+};
+window.__ca = app;
+const canvas = $('#cv');
+const rnd = new Renderer(canvas);
+const ctl = new Controls($('#controls'), canvas);
+ctl.setHero(HEROES[DEFAULT_HERO]);
+ctl.setEnabled(false);
+const net = new Net(resolveServerUrl());
+app.net = net;
+
+function toast(msg, ms = 2200) {
+  const el = $('#toast'); el.textContent = msg; el.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), ms);
+}
+function banner(text, sub = '', cls = '') {
+  const el = $('#banner');
+  el.className = 'banner show ' + cls;
+  el.innerHTML = `<b>${esc(text)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}`;
+  clearTimeout(banner.t); banner.t = setTimeout(() => el.classList.remove('show'), 1400);
+}
+
+// ---------- 网络状态 ----------
+function renderServerStatus() {
+  const el = $('#srv');
+  const s = net.status;
+  const rtt = Math.round(net.rtt);
+  el.className = 'status ' + (s === 'open' ? 'ok' : s === 'connecting' ? 'wait' : 'bad');
+  el.querySelector('span').textContent = s === 'open' ? `服务器已连接 · 延迟 ${rtt || '--'} ms` : s === 'connecting' ? '正在连接服务器…' : '服务器暂不可用（AI 训练仍可离线游玩）';
+  $('#net-dot').className = 'dot ' + (s === 'open' ? 'ok' : 'bad');
+  $('#net-txt').textContent = app.session && app.session.mode === 'pvp' ? (s === 'open' ? rtt + 'ms' : '断开') : '离线训练';
+}
+net.onStatus = s => { if (s === 'open') app.wsConnectedOnce = true; renderServerStatus(); };
+setInterval(renderServerStatus, 2000);
+net.on(S2C.QUEUED, () => setMM('queue'));
+net.on(S2C.ROOM, m => setMM('room', m.code));
+net.on(S2C.CANCELLED, () => setMM(null));
+net.on(S2C.ERROR, m => { toast(m.msg); setMM(null); });
+net.on(S2C.START, m => { setMM(null); startSession(new RemoteSession(net, m)); toast('匹配成功！房间 ' + m.code); });
+net.on(S2C.OPP_LEFT, () => toast('对手已离开对局'));
+net.connect();
+
+function setMM(kind, code) {
+  app.mm = kind;
+  const el = $('#mm');
+  if (!kind) { el.innerHTML = ''; el.classList.remove('show'); return; }
+  el.classList.add('show');
+  el.innerHTML = kind === 'queue' ? '<i class="spin"></i>正在匹配对手… <button class="link" data-act="cancel">取消</button>'
+    : `房间码 <b class="code">${esc(code)}</b> 等待好友加入… <button class="link" data-act="cancel">取消</button>`;
+}
+function needNet() { if (!net.open) { toast('未连接到服务器，请稍后重试'); return false; } return true; }
+
+// ---------- 大厅 ----------
+$('#ai-level').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  app.level = b.dataset.lv;
+  for (const x of $('#ai-level').children) x.classList.toggle('on', x === b);
+});
+$('#btn-ai').addEventListener('click', () => startSession(new LocalSession(app.level)));
+$('#btn-quick').addEventListener('click', () => { if (needNet()) net.send({ type: C2S.QUEUE, mode: '1v1' }); });
+$('#btn-create').addEventListener('click', () => { if (needNet()) net.send({ type: C2S.CREATE }); });
+$('#btn-join').addEventListener('click', () => {
+  const code = $('#room-code').value.trim().toUpperCase();
+  if (!/^[A-Z0-9]{4}$/.test(code)) { toast('请输入 4 位房间码'); return; }
+  if (needNet()) net.send({ type: C2S.JOIN, code });
+});
+$('#mm').addEventListener('click', e => { if (e.target.dataset.act === 'cancel') net.send({ type: C2S.CANCEL }); });
+$('#m-soon').addEventListener('click', () => toast('3v3 团队角斗场即将开放，敬请期待'));
+
+function startSession(s) {
+  if (app.session) app.session.close();
+  app.session = s; app.selPassive = null; app.uiKey = ''; app.hudKey = ''; app.log = []; app.lastView = null;
+  rnd.fx = []; rnd.nums = []; rnd.trails.clear();
+  document.body.classList.add('in-game');
+  $('#lobby').classList.add('hidden');
+  $('#hud').classList.remove('hidden');
+  $('#debug').classList.toggle('hidden', s.mode !== 'ai');
+  $('#debug').classList.add('collapsed');
+  $('#dbg-cd').checked = false; $('#dbg-hit').checked = false; app.debug.hitbox = false;
+  $('#hud-mode').textContent = s.mode === 'ai' ? '1v1 训练 · ' + AI_LEVELS[s.level].name : '1v1 在线 · ' + (s.code || '');
+  renderServerStatus();
+}
+function backToLobby() {
+  if (app.session) app.session.close();
+  app.session = null;
+  ctl.setEnabled(false);
+  document.body.classList.remove('in-game');
+  $('#lobby').classList.remove('hidden');
+  $('#hud').classList.add('hidden');
+  $('#debug').classList.add('hidden');
+  $('#overlay').innerHTML = ''; $('#overlay').className = '';
+  app.uiKey = '';
+}
+$('#btn-exit').addEventListener('click', () => {
+  const ph = app.lastView && app.lastView.ph;
+  if (ph === 'matchEnd' || performance.now() - app.exitArmed < 2500) { backToLobby(); return; }
+  app.exitArmed = performance.now(); toast('再次点击退出对局');
+});
+
+// ---------- 调试面板（仅 AI 训练） ----------
+$('#debug .dbg-toggle').addEventListener('click', () => {
+  const d = $('#debug'); d.classList.toggle('collapsed');
+  $('#debug .dbg-toggle').textContent = d.classList.contains('collapsed') ? '调试 ▸' : '调试 ▾';
+});
+$('#dbg-cd').addEventListener('change', e => { if (app.session?.w) app.session.w.debug.infiniteCd = e.target.checked; });
+$('#dbg-hit').addEventListener('change', e => { app.debug.hitbox = e.target.checked; });
+$('#dbg-reset').addEventListener('click', () => {
+  const s = app.session; if (!s?.w) return;
+  const m = s.w.match;
+  if (['round', 'countdown', 'roundEnd'].includes(m.phase)) { debugResetRound(s.w); s.refresh(); pushLog('回合已重置'); }
+});
+function pushLog(text) {
+  const t = app.lastView ? app.lastView.rt.toFixed(1) : '0.0';
+  app.log.unshift(`[${t}s] ${text}`); app.log.length = Math.min(app.log.length, 12);
+  if (!$('#debug').classList.contains('collapsed')) $('#dbg-log').innerHTML = app.log.map(l => `<div>${esc(l)}</div>`).join('');
+}
+
+// ---------- 事件 -> 视觉反馈 ----------
+function unitName(v, id) { const u = v.u.find(x => x.id === id); if (!u) return '?'; return u.s === app.session.mySlot ? '你' : '对手'; }
+function handleEvents(v, evs) {
+  const s = app.session, me = v.u.find(u => u.s === s.mySlot);
+  const pos = id => v.u.find(u => u.id === id);
+  const teamCol = u => (u && u.tm === s.myTeam ? COLORS.ally : COLORS.enemy);
+  for (const e of evs) {
+    switch (e.e) {
+      case 'dmg': {
+        const jitter = (Math.random() - 0.5) * 24;
+        if (e.a > 0) {
+          const map = { phys: [COLORS.white, 16, ''], true: [COLORS.true, 17, '✦'], exec: [COLORS.exec, 23, ''], slam: [COLORS.gold, 21, ''], zone: [COLORS.zoneDmg, 13, ''] };
+          const [col, size, pre] = map[e.k] || map.phys;
+          rnd.addNum({ x: e.x, y: e.y, text: pre + e.a + (e.k === 'exec' ? '!' : ''), col, size, dur: e.k === 'zone' ? 650 : 850, dx: jitter, dy: 0 });
+        }
+        if (e.ab > 0) rnd.addNum({ x: e.x, y: e.y, text: '盾 -' + e.ab, col: '#cbd5e1', size: 13, dur: 800, dx: jitter + 18, dy: -14 });
+        if (e.k !== 'zone') rnd.addFx({ type: 'spark', x: e.x, y: e.y, col: e.k === 'slam' ? COLORS.gold : '#f8fafc', dur: 260, seed: Math.random() * 6 });
+        break;
+      }
+      case 'swing': { const u = pos(e.u); if (u) rnd.addFx({ type: 'slash', x: u.x, y: u.y, ang: Math.atan2(e.ay, e.ax), r: e.r, cone: 110, col: teamCol(u), big: e.cb === 2, dur: 220 }); break; }
+      case 'slash': {
+        const u = pos(e.u); if (!u) break;
+        rnd.addFx({ type: 'slash', x: u.x, y: u.y, ang: Math.atan2(e.ay, e.ax), r: e.r, cone: 120, col: e.k === 'counter' ? COLORS.gold : '#e2e8f0', big: e.k === 'counter', dur: e.k === 'counter' ? 320 : 240 });
+        if (e.k === 'counter') { rnd.addFx({ type: 'flash', x: u.x, y: u.y, r: 90, col: COLORS.gold, dur: 220 }); rnd.shake = Math.max(rnd.shake, 5); }
+        break;
+      }
+      case 'wallSlam': {
+        rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 8, r1: 95, col: COLORS.gold, lw: 5, dur: 420 });
+        rnd.addFx({ type: 'spark', x: e.x, y: e.y, col: COLORS.gold, dur: 360, seed: 0.3 });
+        rnd.addNum({ x: e.x, y: e.y - 20, text: '撞墙!', col: COLORS.gold, size: 15, dur: 900, dx: 0, dy: -18 });
+        rnd.shake = Math.max(rnd.shake, 11);
+        app.hitstopUntil = performance.now() + 35;
+        if (s.mode === 'ai') pushLog(`${unitName(v, e.u)} 撞上${e.k === 'wall' ? '外墙' : '石柱'}（${e.v}px/s）`);
+        break;
+      }
+      case 'windStack': { const u = pos(e.u); if (u) rnd.addFx({ type: 'ring', x: u.x, y: u.y, r0: 20, r1: 46, col: '#5eead4', lw: 2, dur: 300 }); break; }
+      case 'windBurst': { const t = pos(e.t); if (t) { rnd.addFx({ type: 'ring', x: t.x, y: t.y, r0: 10, r1: 80, col: '#2dd4bf', lw: 4, dur: 380 }); } break; }
+      case 'stillWater': { const u = pos(e.u); if (u) rnd.addFx({ type: 'ring', x: u.x, y: u.y, r0: 46, r1: 26, col: '#e2e8f0', lw: 3, dur: 360 }); if (u && u.s === s.mySlot) rnd.addNum({ x: u.x, y: u.y, text: '止水', col: '#e2e8f0', size: 13, dur: 800, dx: 0, dy: -10 }); break; }
+      case 'shield': break;
+      case 'dash': { const u = pos(e.u); if (u) rnd.addFx({ type: 'ring', x: u.x, y: u.y, r0: 12, r1: 40, col: teamCol(u), lw: 2, dur: 240 }); break; }
+      case 'refund': { const u = pos(e.u); if (u && u.s === s.mySlot) rnd.addNum({ x: u.x, y: u.y, text: '冷却返还', col: '#5eead4', size: 12, dur: 700, dx: 0, dy: -20 }); break; }
+      case 'immune': { const u = pos(e.u); if (u && e.st !== 'slow') rnd.addNum({ x: u.x, y: u.y, text: '免疫', col: '#fde68a', size: 13, dur: 700, dx: 14, dy: -6 }); if (s.mode === 'ai') pushLog(`${unitName(v, e.u)} 免疫 ${STATUS_NAME[e.st] || e.st}`); break; }
+      case 'status': if (s.mode === 'ai' && !['haste', 'tenacity', 'dmgReduce', 'unstoppable', 'rune'].includes(e.st)) pushLog(`${unitName(v, e.u)} 受到 ${STATUS_NAME[e.st] || e.st} ${e.d}s`); break;
+      case 'interrupt': if (s.mode === 'ai') pushLog(`${unitName(v, e.u)} 的施法被打断（冷却已回滚）`); break;
+      case 'counter': if (s.mode === 'ai') pushLog(`${unitName(v, e.u)} 格挡反击！`); break;
+      case 'death': rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 20, r1: 140, col: '#f8fafc', lw: 4, dur: 600 }); rnd.shake = Math.max(rnd.shake, 8); break;
+      case 'runeSpawn': toast('锋芒符文已在中心刷新'); break;
+      case 'runePick': { const u = pos(e.u); if (u) rnd.addFx({ type: 'ring', x: u.x, y: u.y, r0: 10, r1: 90, col: COLORS.gold, lw: 3, dur: 420 }); toast((u && u.s === s.mySlot ? '你' : '对手') + '获得了锋芒符文'); break; }
+      case 'roundStart': banner('第 ' + e.rd + ' 回合', '准备'); break;
+      case 'fight': banner('开战！', '', 'fight'); break;
+      case 'roundEnd': {
+        const win = e.win === s.myTeam, tie = e.win < 0;
+        banner(tie ? '平局' : win ? '回合胜利' : '回合失败', `${e.wins[s.myTeam]} : ${e.wins[1 - s.myTeam]}`, tie ? '' : win ? 'win' : 'lose');
+        break;
+      }
+    }
+  }
+}
+
+// ---------- HUD ----------
+function fmtTime(t) { t = Math.max(0, Math.ceil(t)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }
+function updateHUD(v) {
+  const s = app.session;
+  const my = v.wins[s.myTeam], op = v.wins[1 - s.myTeam];
+  let label = '';
+  if (v.ph === 'prep') label = '准备阶段';
+  else if (v.ph === 'countdown') label = '第 ' + v.rd + ' 回合';
+  else if (v.ph === 'round') label = v.rt >= 25 && v.zr > 140 ? '安全区收缩中' : v.rt >= 20 && v.rt < 25 ? '即将缩圈' : '第 ' + v.rd + ' 回合';
+  else if (v.ph === 'augment') label = '强化选择';
+  else if (v.ph === 'roundEnd') label = '回合结算';
+  else label = '对局结束';
+  const time = v.ph === 'round' ? fmtTime(v.pt) : v.ph === 'matchEnd' ? '--' : fmtTime(v.pt);
+  const key = [my, op, label, time, v.ph].join('|');
+  if (key === app.hudKey) return;
+  app.hudKey = key;
+  const pip = (n, cls) => Array.from({ length: RULES.roundsToWin }, (_, i) => `<i class="${i < n ? 'on ' + cls : ''}"></i>`).join('');
+  $('#pips0').innerHTML = pip(my, 'ally');
+  $('#pips1').innerHTML = pip(op, 'enemy');
+  $('#hud-timer').textContent = time;
+  $('#hud-timer').classList.toggle('warn', v.ph === 'round' && v.pt <= 10);
+  $('#hud-round').textContent = label;
+  $('#hud-round').classList.toggle('warn', label === '安全区收缩中' || label === '即将缩圈');
+}
+
+// ---------- 覆盖层（准备 / 强化 / 结算） ----------
+function heroIcon() { return '<i class="hero-ico"><b></b></i>'; }
+function updateOverlay(v) {
+  const s = app.session, me = v.pl[s.mySlot], opp = v.pl.find(p => p.tm !== s.myTeam);
+  const ov = $('#overlay');
+  let key = v.ph;
+  if (v.ph === 'prep') key += '|' + (app.selPassive || me.pa) + '|' + me.rd + '|' + (opp && opp.rd) + '|' + Math.ceil(v.pt);
+  else if (v.ph === 'augment') key += '|' + me.of.join(',') + '|' + me.pk + '|' + me.rr + '|' + Math.ceil(v.pt) + '|' + (opp && opp.pk);
+  else if (v.ph === 'matchEnd') key += '|' + v.win;
+  else key = 'none';
+  if (key === app.uiKey) return;
+  app.uiKey = key;
+  const hero = HEROES[me.h || DEFAULT_HERO];
+  if (v.ph === 'prep') {
+    const sel = app.selPassive || me.pa;
+    ov.className = 'show';
+    ov.innerHTML = `<div class="panel prep">
+      <div class="panel-h"><b>准备阶段</b><span class="pill">${Math.ceil(v.pt)}s</span></div>
+      <div class="prep-body">
+        <div class="hero-card">
+          <div class="hero-top">${heroIcon()}<div><b>${hero.name}</b><small>${hero.title} · 生命 ${hero.stats.maxHp} · 移速 ${hero.stats.moveSpeed}</small></div></div>
+          <ul class="kit">
+            <li><em>普攻</em><b>${hero.basic.name}</b><span>${hero.basic.desc}</span></li>
+            ${hero.skills.map((k, i) => `<li><em>${['Q', 'E', 'R', 'F'][i]}</em><b>${k.name}</b><span>${k.desc}</span></li>`).join('')}
+          </ul>
+        </div>
+        <div class="passives">
+          <div class="sub">选择被动（二选一）</div>
+          ${hero.passives.map(p => `<button class="pcard ${sel === p.id ? 'sel' : ''}" data-act="passive" data-id="${p.id}" ${me.rd ? 'disabled' : ''}><b>${p.name}</b><i>${p.tag}</i><span>${p.desc}</span></button>`).join('')}
+        </div>
+      </div>
+      <div class="panel-f"><span class="muted">对手：${opp ? (opp.rd ? '已准备' : '选择中…') : '-'}</span>
+        <button class="btn primary" data-act="ready" ${me.rd || !sel ? 'disabled' : ''}>${me.rd ? '已准备，等待对手…' : sel ? '准备就绪' : '请先选择被动'}</button></div>
+    </div>`;
+  } else if (v.ph === 'augment') {
+    const won = v.lw === s.myTeam, tie = v.lw < 0;
+    ov.className = 'show';
+    ov.innerHTML = `<div class="panel aug">
+      <div class="panel-h"><b>${tie ? '平局' : won ? '回合胜利' : '回合失败'} · ${v.wins[s.myTeam]} : ${v.wins[1 - s.myTeam]}</b><span class="pill">${Math.ceil(v.pt)}s</span></div>
+      <div class="sub">${me.pk ? '已选择，等待对手…' : '选择一项强化，带入后续回合'}</div>
+      <div class="augs">${me.of.map(id => { const a = AUGMENT_BY_ID[id]; const picked = me.au.includes(id); return `<button class="acard ${picked ? 'sel' : ''}" data-act="aug" data-id="${id}" ${me.pk ? 'disabled' : ''}><i>${a.icon}</i><b>${a.name}</b><span>${a.desc}</span></button>`; }).join('')}</div>
+      <div class="panel-f"><span class="muted">已拥有：${me.au.length ? me.au.map(id => AUGMENT_BY_ID[id].name).join('、') : '无'}</span>
+        ${me.rr > 0 && !me.pk ? `<button class="btn" data-act="reroll">刷新（剩 ${me.rr} 次）</button>` : ''}</div>
+    </div>`;
+  } else if (v.ph === 'matchEnd') {
+    const win = v.win === s.myTeam;
+    ov.className = 'show';
+    ov.innerHTML = `<div class="panel result ${win ? 'win' : 'lose'}">
+      <div class="big">${win ? '胜利' : '失败'}</div>
+      <div class="score">${v.wins[s.myTeam]} : ${v.wins[1 - s.myTeam]}</div>
+      <div class="muted">${v.er === 'left' ? (win ? '对手已离开对局' : '你已离开对局') : '先赢 2 回合者获胜'}</div>
+      <div class="panel-f center">
+        ${s.mode === 'ai' ? '<button class="btn primary" data-act="again">再来一局</button>' : '<button class="btn primary" data-act="requeue">继续匹配</button>'}
+        <button class="btn" data-act="lobby">返回大厅</button></div>
+    </div>`;
+  } else { ov.className = ''; ov.innerHTML = ''; }
+}
+$('#overlay').addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
+  const s = app.session; if (!s) return;
+  const act = b.dataset.act;
+  if (act === 'passive') { app.selPassive = b.dataset.id; s.prep(app.selPassive, false); app.uiKey = ''; }
+  else if (act === 'ready') { s.prep(app.selPassive, true); app.uiKey = ''; }
+  else if (act === 'aug') { s.pick(b.dataset.id); app.uiKey = ''; }
+  else if (act === 'reroll') { s.reroll(); app.uiKey = ''; }
+  else if (act === 'again') startSession(new LocalSession(s.level));
+  else if (act === 'lobby') backToLobby();
+  else if (act === 'requeue') { backToLobby(); if (needNet()) net.send({ type: C2S.QUEUE, mode: '1v1' }); }
+});
+
+// ---------- 主循环 ----------
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  const s = app.session;
+  if (!s) rnd.drawIdle(now);
+  else {
+    const frozen = now < app.hitstopUntil;
+    if (!frozen || s.mode === 'pvp') s.update(dt, ctl);
+    const v = frozen && app.lastView ? app.lastView : s.view(now);
+    if (v) {
+      app.lastView = v;
+      handleEvents(v, s.takeEvents());
+      const meU = v.u.find(u => u.s === s.mySlot);
+      const playing = v.ph === 'round' || v.ph === 'countdown';
+      if (playing !== ctl.enabled) ctl.setEnabled(playing);
+      rnd.draw({ state: v, me: { unitId: meU ? meU.id : -1, team: s.myTeam }, t: now, aim: ctl.aim && ctl.aim.dragging ? ctl.aim : null, debug: app.debug.hitbox });
+      if (rnd.heroScreen) ctl.heroScreen = rnd.heroScreen;
+      ctl.setCooldowns(meU, HEROES[DEFAULT_HERO]);
+      updateHUD(v);
+      updateOverlay(v);
+    } else rnd.drawIdle(now);
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+document.addEventListener('gesturestart', e => e.preventDefault());

@@ -1,0 +1,80 @@
+// 世界与 30Hz 确定性权威帧（7 阶段）
+import { MAPS, DEFAULT_MAP } from '../config/maps.js';
+import { DT, TICK_RATE, mulberry32, emit } from './core.js';
+import { updateStatuses, recompute, shieldTotal } from './statusSystem.js';
+import { arbiter } from './physics.js';
+import { consumeInputs, tickUnitTimers, updateCasts, updateProjectiles, processPending, dealDamage, dashSweep, onDashEnd, onWallSlam } from './skillRunner.js';
+import { initMatch, updatePhase, updateRound } from './matchFlow.js';
+
+export { DT, TICK_RATE };
+
+export function createWorld(opts = {}) {
+  const seed = (opts.seed ?? 1) >>> 0;
+  const w = {
+    map: MAPS[opts.mapId || DEFAULT_MAP], seed, rng: mulberry32(seed), tick: 0, time: 0,
+    units: [], projectiles: [], events: [], pending: [], nextId: 1, players: [], inputs: [],
+    debug: { infiniteCd: false }, match: null,
+    fx: { dealDamage, dashSweep, onDashEnd, onWallSlam },
+  };
+  initMatch(w, opts);
+  return w;
+}
+
+/** 设置某玩家的输入：{ mx, my, ax, ay, acts:[{slot, ax, ay, seq}] }；acts 会累积到被消费为止 */
+export function setInput(w, slot, input) {
+  if (!input || slot < 0 || slot >= w.players.length) return;
+  const prev = w.inputs[slot];
+  const acts = (prev && prev.acts ? prev.acts : []).concat(Array.isArray(input.acts) ? input.acts : []).slice(-8);
+  w.inputs[slot] = { mx: +input.mx || 0, my: +input.my || 0, ax: +input.ax || 0, ay: +input.ay || 0, acts };
+}
+
+export function drainEvents(w) { const e = w.events; w.events = []; return e; }
+
+/** 一帧：1 输入 -> 2 状态/派生标记 -> 3 前摇 -> 4 位移仲裁 -> 5 弹道/命中 -> 6 缩圈/判定 -> 7 快照（由调用方取） */
+export function tick(w) {
+  const m = w.match;
+  if (m.phase === 'round') {
+    consumeInputs(w);                                   // 1
+    for (const u of w.units) {                          // 2
+      if (u.dead) continue;
+      updateStatuses(w, u, DT);
+      if (u.dead) continue;
+      tickUnitTimers(w, u, DT);
+      recompute(w, u);
+    }
+    updateCasts(w);                                     // 3
+    arbiter(w);                                         // 4
+    updateProjectiles(w);                               // 5
+    processPending(w);
+    updateRound(w);                                     // 6
+  } else {
+    updatePhase(w);
+  }
+  w.tick++;
+  w.time = w.tick * DT;
+}
+
+const r1 = v => Math.round(v * 10) / 10;
+const r2 = v => Math.round(v * 100) / 100;
+
+/** 7：紧凑快照 */
+export function snapshot(w) {
+  const m = w.match;
+  return {
+    t: w.tick, ph: m.phase, pt: r2(m.phaseT), rd: m.round, rt: r2(m.roundTime), wins: m.wins.slice(),
+    win: m.winner, lw: m.lastWinner, er: m.endReason, zr: Math.round(m.zoneR), mode: m.mode,
+    rune: m.rune.state === 'active' ? { x: m.rune.x, y: m.rune.y } : null, rs: m.rune.state,
+    pl: w.players.map(p => ({ s: p.slot, tm: p.teamId, n: p.name, h: p.heroId, pa: p.passiveId, rd: p.ready, au: p.augments.slice(), of: p.offer.slice(), rr: p.rerolls, pk: p.picked, ai: p.isAI })),
+    u: w.units.map(u => ({
+      id: u.id, s: u.playerSlot, tm: u.teamId, h: u.heroId, pa: u.passiveId, x: r1(u.x), y: r1(u.y), f: r2(u.facing),
+      hp: Math.round(u.hp), mhp: Math.round(u.maxHp), sh: Math.round(shieldTotal(u)),
+      st: u.statuses.map(s => [s.type, r2(s.remaining), r2(s.dur)]),
+      c: u.cast ? { s: u.cast.slot, k: u.cast.kind, p: u.cast.phase, t: r2(u.cast.t), ax: r2(u.cast.ax), ay: r2(u.cast.ay) } : null,
+      cd: { basic: r2(u.cds.basic), s1: r2(u.cds.s1), s2: r2(u.cds.s2), s3: r2(u.cds.s3) },
+      cm: { basic: r2(u.cdMax.basic), s1: r2(u.cdMax.s1), s2: r2(u.cdMax.s2), s3: r2(u.cdMax.s3) },
+      ws: u.windStacks, cb: u.combo.idx, dead: u.dead, mv: u.dash ? u.dash.kind : (u.forced ? 'forced' : null),
+      ms: Math.round(u.flags.moveSpeed || 0), cmv: u.flags.canMove ? 1 : 0, r: u.radius,
+    })),
+    pr: w.projectiles.map(p => ({ id: p.id, x: r1(p.x), y: r1(p.y), dx: r2(p.dirX), dy: r2(p.dirY), w: p.width, tm: p.team, tr: r1(p.travel), rg: p.range })),
+  };
+}
