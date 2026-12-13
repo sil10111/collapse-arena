@@ -147,6 +147,7 @@ function renderServerStatus() {
 }
 net.onStatus = s => { if (s === 'open') app.wsConnectedOnce = true; renderServerStatus(); };
 setInterval(renderServerStatus, 2000);
+net.on(S2C.PONG, () => renderServerStatus());
 net.on(S2C.QUEUED, () => setMM('queue'));
 net.on(S2C.ROOM, m => setMM('room', m.code));
 net.on(S2C.CANCELLED, () => setMM(null));

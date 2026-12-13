@@ -57,13 +57,13 @@ const [url, kind = 'desktop', shot = 'verify.png', expectWs = ''] = process.argv
     await page.keyboard.down('KeyD'); await page.waitForTimeout(400); await page.keyboard.up('KeyD');
   }
   const pos1 = await page.evaluate(() => { const u = window.__ca.session.w.units[0]; return [u.x, u.y]; });
-  await page.evaluate(() => { const [a, b] = window.__ca.session.w.units; a.x = -60; a.y = 0; b.x = 40; b.y = 0; });
+  await page.evaluate(() => { const s = window.__ca.session; s.ai.timer = 999; const [a, b] = s.w.units; a.x = -60; a.y = 0; b.x = 40; b.y = 0; });
   if (!mobile) await page.mouse.move(1000, 400);
   for (let i = 0; i < 3; i++) { await tapSkill('basic'); await page.waitForTimeout(700); }
   await page.evaluate(() => { const [a, b] = window.__ca.session.w.units; a.x = -260; a.y = -40; b.x = 40; b.y = -40; });
   await tapSkill('s1'); await page.waitForTimeout(600);
   await tapSkill('s2'); await page.waitForTimeout(1100);
-  await page.evaluate(() => { const [a, b] = window.__ca.session.w.units; a.x = -300; a.y = 120; b.x = 80; b.y = 120; window.__ca.session.ai.timer = 3; });
+  await page.evaluate(() => { const [a, b] = window.__ca.session.w.units; a.x = -300; a.y = 120; b.x = 80; b.y = 120; });
   await tapSkill('s3');
   await page.waitForTimeout(180);
   await page.screenshot({ path: shot });
