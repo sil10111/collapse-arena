@@ -56,7 +56,7 @@ export function createUnit(w, p, spawn) {
     radius: h.stats.radius, maxHp, hp: maxHp, baseSpeed: h.stats.moveSpeed, baseTenacity: h.stats.tenacity,
     statuses: [], shields: [], flags: {}, cds: { basic: 0, s1: 0, s2: 0, s3: 0, sp: 0 }, cdMax: { basic: 1, s1: 1, s2: 1, s3: 1, sp: SPELLS[p.spellId] ? SPELLS[p.spellId].cd : 22 },
     cast: null, dash: null, forced: null, combo: { idx: 0, timer: 0 }, move: { x: 0, y: 0 },
-    aim: { x: spawn.x <= 0 ? 1 : -1, y: 0 }, buffer: null, windStacks: 0, windTimer: 0,
+    aim: { x: spawn.x <= 0 ? 1 : -1, y: 0 }, buffer: null, bufQ: [], windStacks: 0, windTimer: 0,
     lastDamagedAt: w.time, stillArmed: true, dr: { count: 0, timer: 0 }, ironIcd: 0, nextBasicSlow: false,
     dead: false, stats: { dmg: 0 },
   };

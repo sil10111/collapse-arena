@@ -34,15 +34,23 @@ export function consumeInputs(w) {
           if (seq <= p.lastSeq) continue;
           p.lastSeq = seq;
           if (!SLOTS.includes(act.slot)) continue;
-          u.buffer = { slot: act.slot, ax: Number(act.ax) || 0, ay: Number(act.ay) || 0, ttl: RULES.inputBuffer };
+          u.bufQ.push({ slot: act.slot, ax: Number(act.ax) || 0, ay: Number(act.ay) || 0, ttl: RULES.inputBuffer });
+          if (u.bufQ.length > 6) u.bufQ.shift();
         }
         inp.acts = [];
       }
     }
-    if (u.buffer) {
-      if (tryStart(w, u, u.buffer.slot, u.buffer.ax, u.buffer.ay)) u.buffer = null;
-      else { u.buffer.ttl -= DT; if (u.buffer.ttl <= 0) u.buffer = null; }
+    // 缓冲队列：按顺序尝试；失败的指令保留等待（如技能前摇中），但不阻塞其后的小技能（闪现可在前摇中释放）
+    if (u.bufQ.length) {
+      const keep = [];
+      for (const b of u.bufQ) {
+        if (tryStart(w, u, b.slot, b.ax, b.ay)) continue;
+        b.ttl -= DT;
+        if (b.ttl > 0) keep.push(b);
+      }
+      u.bufQ = keep;
     }
+    u.buffer = u.bufQ[0] || null;
   }
 }
 
@@ -386,7 +394,8 @@ export function processPending(w) {
       if (!u || u.dead || !u.cast || u.cast.kind !== 'counterStance' || u.cast.countered) continue;
       const c = u.cast; c.countered = true;
       const sk = skillOf(u, 's2');
-      const dir = src ? norm(src.x - u.x, src.y - u.y) : { x: Math.cos(u.facing), y: Math.sin(u.facing), d: 1 };
+      // 架势中闪现改向过：反斩沿闪现指定的方向，而不是自动朝向攻击者
+      const dir = c.redirected ? { x: c.ax, y: c.ay, d: 1 } : src ? norm(src.x - u.x, src.y - u.y) : { x: Math.cos(u.facing), y: Math.sin(u.facing), d: 1 };
       if (dir.d > 0) u.facing = Math.atan2(dir.y, dir.x);
       const fx = Math.cos(u.facing), fy = Math.sin(u.facing);
       emit(w, { e: 'slash', u: u.id, ax: round2(fx), ay: round2(fy), r: sk.counterRadius, k: 'counter' });

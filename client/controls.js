@@ -12,6 +12,7 @@ export class Controls {
     this.heroScreen = { x: 0, y: 0 };
     this.acts = []; this.seq = 1;
     this.aim = null;                   // 正在拖动瞄准：{ slot, kind, dx, dy, dragging, cancel }
+    this.aims = new Map();             // 每个触点独立瞄准：pointerId -> aim（多指同时按技能+闪现互不覆盖）
     this.keys = new Set();
     this.joy = { id: null, ox: 0, oy: 0, x: 0, y: 0 };
     this.enabled = false;
@@ -80,12 +81,13 @@ export class Controls {
     }
     if (kind === 'none') { this.push(slot); el.classList.add('pressed'); setTimeout(() => el.classList.remove('pressed'), 120); return; }
     const r = el.getBoundingClientRect();
-    this.aim = { id: e.pointerId, slot, kind, cx: r.left + r.width / 2, cy: r.top + r.height / 2, dx: 0, dy: 0, dragging: false, cancel: false, el };
+    const aim = { id: e.pointerId, slot, kind, cx: r.left + r.width / 2, cy: r.top + r.height / 2, dx: 0, dy: 0, dragging: false, cancel: false, el };
+    this.aims.set(e.pointerId, aim); this.aim = aim;
     el.classList.add('pressed');
     if (slot === 'basic') {
       this.push('basic');
       clearInterval(this.basicHold);
-      this.basicHold = setInterval(() => { if (this.aim && this.aim.slot === 'basic') { const a = this.aim; this.push('basic', a.dragging ? a.dx : 0, a.dragging ? a.dy : 0); } }, 140);
+      this.basicHold = setInterval(() => { const a = [...this.aims.values()].find(x => x.slot === 'basic'); if (a) this.push('basic', a.dragging ? a.dx : 0, a.dragging ? a.dy : 0); }, 140);
     } else this.cancelEl.classList.add('show');
   }
 
@@ -102,8 +104,8 @@ export class Controls {
     }, opt);
     window.addEventListener('pointermove', e => {
       if (e.pointerId === this.joy.id) { e.preventDefault(); this.updateJoy(e.clientX, e.clientY); }
-      if (this.aim && e.pointerId === this.aim.id) {
-        const a = this.aim;
+      if (this.aims.has(e.pointerId)) {
+        const a = this.aims.get(e.pointerId);
         const dx = e.clientX - a.cx, dy = e.clientY - a.cy;
         const d = Math.hypot(dx, dy);
         if (d > DRAG_THRESHOLD) { a.dragging = true; a.dx = dx / d; a.dy = dy / d; }
@@ -115,11 +117,12 @@ export class Controls {
     }, opt);
     const up = e => {
       if (e.pointerId === this.joy.id) { this.joy.id = null; this.joy.x = 0; this.joy.y = 0; this.joyEl.classList.remove('active'); this.knobEl.style.transform = ''; }
-      if (this.aim && e.pointerId === this.aim.id) {
-        const a = this.aim; this.aim = null;
+      if (this.aims.has(e.pointerId)) {
+        const a = this.aims.get(e.pointerId); this.aims.delete(e.pointerId);
+        this.aim = [...this.aims.values()].pop() || null;
         a.el.classList.remove('pressed');
-        this.cancelEl.classList.remove('show', 'hot');
-        if (a.slot === 'basic') { clearInterval(this.basicHold); return; }
+        if (![...this.aims.values()].some(x => x.slot !== 'basic')) this.cancelEl.classList.remove('show', 'hot');
+        if (a.slot === 'basic') { if (![...this.aims.values()].some(x => x.slot === 'basic')) clearInterval(this.basicHold); return; }
         if (!a.cancel) this.push(a.slot, a.dragging ? a.dx : 0, a.dragging ? a.dy : 0);
       }
     };
@@ -192,6 +195,6 @@ export class Controls {
   setEnabled(v) {
     this.enabled = v;
     this.root.classList.toggle('hidden', !v);
-    if (!v) { this.joy.id = null; this.joy.x = this.joy.y = 0; this.aim = null; this.keys.clear(); clearInterval(this.basicHold); this.cancelEl.classList.remove('show', 'hot'); }
+    if (!v) { this.joy.id = null; this.joy.x = this.joy.y = 0; this.aim = null; this.aims.clear(); this.keys.clear(); clearInterval(this.basicHold); this.cancelEl.classList.remove('show', 'hot'); }
   }
 }

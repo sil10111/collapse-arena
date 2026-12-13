@@ -228,3 +228,117 @@ test('在线同步：服务端 setPrep 接收小技能；快照携带 spellId', 
   for (let i = 0; i < 5; i++) tick(w);
   assert.equal(w.units[1].spellId, 'cleanse'); assert.equal(w.units[0].spellId, 'flash');
 });
+
+// ---------- v1.2.1 回归：闪现不得打断任何技能 ----------
+const noInterrupt = (w, msg) => assert.equal(events(w, 'interrupt').length, 0, msg || 'no interrupt');
+
+test('回归 A闪：普攻前摇中闪现 -> 普攻保留，从新位置沿新方向命中', () => {
+  const { w, a, b } = withSpell('flash');
+  place(a, 0, -220, 0); place(b, 0, 60, Math.PI); b.hp = b.maxHp = 99999;
+  cast(w, a, 'basic', 1, 0); run(w, 1);
+  assert.equal(a.cast.phase, 'windup');
+  cast(w, a, 'sp', 0, 1); run(w, 1);
+  assert.ok(Math.abs(events(w, "flash")[0].y1 - 30) < 1e-6); assert.ok(a.cast && a.cast.kind === "basic"); noInterrupt(w);
+  run(w, 8);
+  assert.ok(events(w, 'dmg').some(e => e.u === b.id), 'basic hit after flash');
+});
+
+test('回归 A闪：普攻第三段前踏中闪现 -> 前踏不取消，改沿新方向', () => {
+  const { w, a, b } = withSpell('flash');
+  place(a, 0, 0, 0); place(b, 600, 600); b.hp = b.maxHp = 99999;
+  a.combo.idx = 2; a.combo.timer = 2;
+  cast(w, a, 'basic', 1, 0);
+  for (let i = 0; i < 10 && !(a.dash && a.dash.kind === 'lunge'); i++) run(w, 1);
+  assert.ok(a.dash && a.dash.kind === 'lunge', 'lunge started');
+  cast(w, a, 'sp', 0, 1); run(w, 1);
+  assert.ok(a.dash && a.dash.kind === 'lunge', 'lunge kept');
+  assert.ok(a.dash.dirY > 0.9, 'lunge redirected'); noInterrupt(w);
+});
+
+test('回归 1闪：S1 突进途中闪现 -> 突进保留、改向，沿新方向命中', () => {
+  const { w, a, b } = withSpell('flash');
+  place(a, 0, -250, 0); place(b, 0, 150, Math.PI); b.hp = b.maxHp = 99999;
+  cast(w, a, 's1', 1, 0);
+  for (let i = 0; i < 12 && !(a.dash && a.dash.kind === 's1'); i++) run(w, 1);
+  place(b, a.x, 170, Math.PI);
+  assert.ok(a.dash && a.dash.kind === 's1');
+  cast(w, a, 'sp', 0, 1); run(w, 1);
+  assert.ok(a.dash && a.dash.kind === 's1', 'dash kept'); assert.ok(a.cast && a.cast.kind === 'dashStrike');
+  assert.ok(a.dash.dirY > 0.9); noInterrupt(w);
+  run(w, 20);
+  assert.ok(events(w, 'dmg').some(e => e.u === b.id && e.a === 115), 'dash hit after flash');
+});
+
+test('回归 1闪：S1 前摇中闪现 -> 不打断', () => {
+  const { w, a, b } = withSpell('flash');
+  place(a, 0, -300, 0); place(b, 0, 150, Math.PI); b.hp = b.maxHp = 99999;
+  cast(w, a, 's1', 1, 0); run(w, 1);
+  cast(w, a, 'sp', 0, 1); run(w, 1);
+  assert.ok(a.cast && a.cast.kind === 'dashStrike'); noInterrupt(w);
+  run(w, 16);
+  assert.ok(events(w, 'dmg').some(e => e.u === b.id && e.a === 115));
+});
+
+test('回归 2闪：S2 架势中闪现 -> 架势与霸体保留，剩余时长不变', () => {
+  const { w, a, b } = withSpell('flash');
+  place(a, 0, 0); place(b, 0, 600);
+  cast(w, a, 's2'); run(w, 6);
+  const t0 = a.cast.t;
+  cast(w, a, 'sp', 0, 1); run(w, 1);
+  assert.ok(a.cast && a.cast.kind === 'counterStance', 'stance kept');
+  assert.ok(a.cast.t > t0);
+  assert.ok(a.statuses.some(s => s.key === 'stance_u'), 'unstoppable kept'); noInterrupt(w);
+  run(w, 30);
+  assert.ok(events(w, 'slash').length >= 1, 'stance finished with slash');
+});
+
+test('回归 反击闪：架势中闪现改向后受击 -> 反斩沿闪现方向而非朝向攻击者', () => {
+  const { w, a, b } = withSpell('flash');
+  place(a, 0, 0, 0); place(b, 0, -110, Math.PI / 2); b.hp = b.maxHp = 99999;
+  cast(w, a, 's2'); run(w, 2);
+  cast(w, a, 'sp', 0, 1); run(w, 1);          // 向下闪现
+  place(b, a.x, a.y - 110, Math.PI / 2);       // 攻击者在上方
+  cast(w, b, 'basic', 0, 1); run(w, 12);
+  const sl = events(w, 'slash').find(e => e.k === 'counter');
+  assert.ok(sl, 'counter happened');
+  assert.ok(sl.ay > 0.9, 'counter along flash direction (down)');
+  assert.ok(a.y > 200);
+});
+
+test('回归 3闪：S3 前摇中闪现 -> 不打断，剑气从闪现后位置沿新方向发出', () => {
+  const { w, a, b } = withSpell('flash');
+  place(a, 0, -300, 0); place(b, 0, 300, Math.PI); b.hp = b.maxHp = 99999;
+  cast(w, a, 's3', 1, 0); run(w, 4);
+  cast(w, a, 'sp', 0, 1); run(w, 1);
+  assert.ok(a.cast && a.cast.kind === 'piercingWave'); noInterrupt(w);
+  run(w, 22);
+  assert.equal(events(w, 'wave').length, 1);
+  assert.ok(events(w, 'dmg').some(e => e.u === b.id && e.a === 150));
+});
+
+test('回归 同帧：技能与闪现同一输入包 -> 两者都不丢（技能先、闪现在后 以及 反序）', () => {
+  for (const order of [['s3', 'sp'], ['sp', 's3'], ['s1', 'sp'], ['basic', 'sp'], ['s2', 'sp']]) {
+    const { w, a, b } = withSpell('flash');
+    place(a, 0, -300, 0); place(b, 0, 300, Math.PI); b.hp = b.maxHp = 99999;
+    const dir = { s3: [1, 0], s1: [1, 0], basic: [1, 0], s2: [0, 0] };
+    setInput(w, 0, { acts: order.map((slot, i) => ({ slot, ax: slot === 'sp' ? 0 : dir[slot][0], ay: slot === 'sp' ? 1 : dir[slot][1], seq: 100 + i })) });
+    run(w, 1);
+    assert.ok(events(w, 'flash').length === 1, order + ' flash');
+    assert.ok(a.cast && a.cast.slot === order.find(s => s !== 'sp'), order + ' skill started');
+    assert.ok(Math.abs(a.y - (-50)) < 1e-6, order + ' teleported');
+    noInterrupt(w, order.join());
+  }
+});
+
+test('回归 缓冲：普攻前摇中按下的 S3 被缓冲，随后闪现不会顶掉 S3', () => {
+  const { w, a, b } = withSpell('flash');
+  place(a, 0, -300, 0); place(b, 0, 300, Math.PI); b.hp = b.maxHp = 99999;
+  cast(w, a, 'basic', 1, 0); run(w, 1);
+  cast(w, a, 's3', 1, 0); run(w, 1);
+  assert.ok(a.bufQ.some(x => x.slot === 's3'));
+  cast(w, a, 'sp', 0, 1); run(w, 1);
+  assert.equal(events(w, 'flash').length, 1);
+  run(w, 30);
+  assert.ok(events(w, 'cast').some(e => e.slot === 's3'), 'buffered s3 still cast');
+  assert.equal(events(w, 'wave').length, 1);
+});
