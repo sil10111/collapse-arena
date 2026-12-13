@@ -10,6 +10,7 @@ import { C2S, S2C, RULES } from '../shared/protocol.js';
 import { Net, resolveServerUrl } from './net.js';
 import { Controls } from './controls.js';
 import { Renderer, COLORS } from './render.js';
+import { audio } from './audio.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -233,11 +234,42 @@ function pushLog(text) {
 
 // ---------- 事件 -> 视觉反馈 ----------
 function unitName(v, id) { const u = v.u.find(x => x.id === id); if (!u) return '?'; return u.s === app.session.mySlot ? '你' : '对手'; }
+function sfxFor(e, v, s) {
+  const mineId = id => { const u = v.u.find(x => x.id === id); return !!u && u.s === s.mySlot; };
+  switch (e.e) {
+    case 'swing': audio.sfx('swing', e.cb, mineId(e.u)); break;
+    case 'cast': if (e.slot === 's2') audio.sfx('stance', 0, mineId(e.u)); else if (e.slot === 's3') audio.sfx('charge', 0, mineId(e.u)); break;
+    case 'dash': audio.sfx('dash', 0, mineId(e.u)); break;
+    case 'refund': audio.sfx('pierce', 0, mineId(e.u)); break;
+    case 'wave': audio.sfx('wave', 0, mineId(e.u)); break;
+    case 'slash': if (e.k === 'counter') audio.sfx('counterSlash', 0, mineId(e.u)); else audio.sfx('stanceMiss', 0, mineId(e.u)); break;
+    case 'counter': audio.sfx('clang', 0, true); break;
+    case 'wallSlam': audio.sfx('wallSlam', 0, true); break;
+    case 'dmg': if (e.a > 0) audio.sfx('hit', e.k, mineId(e.u) || mineId(e.s)); break;
+    case 'status':
+      if (e.st === 'knockback') audio.sfx('knockback', 0, mineId(e.u));
+      else if (e.st === 'knockup') audio.sfx('knockup', 0, mineId(e.u));
+      else if (e.st === 'amp') audio.sfx('shred', 0, mineId(e.u));
+      break;
+    case 'windStack': audio.sfx('stack', e.n, mineId(e.u)); break;
+    case 'windBurst': audio.sfx('burst', 0, mineId(e.u)); break;
+    case 'shield': audio.sfx('shield', 0, mineId(e.u)); break;
+    case 'runePick': audio.sfx('rune', 0, mineId(e.u)); break;
+    case 'runeSpawn': audio.sfx('runeSpawn', 0, true); break;
+    case 'immune': audio.sfx('immune', 0, mineId(e.u)); break;
+    case 'interrupt': audio.sfx('interrupt', 0, mineId(e.u)); break;
+    case 'death': audio.sfx('death', 0, true); break;
+    case 'roundStart': audio.sfx('roundStart', 0, true); break;
+    case 'fight': audio.sfx('fight', 0, true); break;
+    case 'roundEnd': if (e.win >= 0) audio.sfx(e.win === s.myTeam ? 'win' : 'lose', 0, true); break;
+  }
+}
 function handleEvents(v, evs) {
   const s = app.session, me = v.u.find(u => u.s === s.mySlot);
   const pos = id => v.u.find(u => u.id === id);
   const teamCol = u => (u && u.tm === s.myTeam ? COLORS.ally : COLORS.enemy);
   for (const e of evs) {
+    sfxFor(e, v, s);
     switch (e.e) {
       case 'dmg': {
         const jitter = (Math.random() - 0.5) * 24;
@@ -390,7 +422,7 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   const s = app.session;
-  if (!s) rnd.drawIdle(now);
+  if (!s) { rnd.drawIdle(now); audio.setBgm('calm'); }
   else {
     const frozen = now < app.hitstopUntil;
     if (!frozen || s.mode === 'pvp') s.update(dt, ctl);
@@ -404,6 +436,7 @@ function frame(now) {
       rnd.draw({ state: v, me: { unitId: meU ? meU.id : -1, team: s.myTeam }, t: now, aim: ctl.aim && ctl.aim.dragging ? ctl.aim : null, debug: app.debug.hitbox });
       if (rnd.heroScreen) ctl.heroScreen = rnd.heroScreen;
       ctl.setCooldowns(meU, HEROES[DEFAULT_HERO]);
+      audio.setBgm(v.ph === 'round' ? (v.rt >= 55 ? 'tension' : 'battle') : 'calm');
       updateHUD(v);
       updateOverlay(v);
     } else rnd.drawIdle(now);
@@ -412,3 +445,22 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 document.addEventListener('gesturestart', e => e.preventDefault());
+
+// ---------- 音频控制：静音按钮（战斗 HUD + 大厅，状态持久化） ----------
+function syncMute() {
+  for (const b of document.querySelectorAll('.mute-btn')) {
+    b.classList.toggle('off', audio.muted);
+    b.setAttribute('aria-label', audio.muted ? '开启声音' : '静音');
+    b.title = audio.muted ? '开启声音' : '静音';
+    b.setAttribute('aria-pressed', audio.muted ? 'true' : 'false');
+  }
+}
+for (const b of document.querySelectorAll('.mute-btn')) b.addEventListener('click', () => {
+  audio.unlock(); audio.toggleMute(); b.blur();
+  if (!audio.muted) audio.sfx('click');
+});
+audio.onChange(syncMute); syncMute();
+document.addEventListener('click', e => {
+  const b = e.target.closest('button, .mode.soon');
+  if (b && !b.classList.contains('mute-btn')) audio.sfx('click');
+}, true);

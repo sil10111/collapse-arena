@@ -161,3 +161,9 @@ footer { font-size: 11px; color: #64748b; text-align: center; }
   .acard i { width: 30px; height: 30px; font-size: 14px; }
 }
 @media (max-width: 700px) and (orientation: landscape) { .prep-body { grid-template-columns: 1.2fr 1fr; } }
+
+/* ---------- 静音按钮（小图标，不遮挡） ---------- */
+.hud-r { display: flex; gap: 6px; align-items: center; }
+.mute-btn { width: 30px; height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center; color: var(--text); }
+.mute-btn .slash { opacity: 0; } .mute-btn.off .slash { opacity: 1; stroke: #fb7185; } .mute-btn.off .waves { opacity: 0; } .mute-btn.off { color: var(--muted); }
+#lobby-mute { position: fixed; top: calc(10px + var(--sat)); right: calc(12px + var(--sar)); z-index: 3; width: 34px; height: 30px; }
