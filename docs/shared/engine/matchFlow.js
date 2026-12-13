@@ -5,6 +5,7 @@ import { SPELLS, DEFAULT_SPELL } from '../config/spells.js';
 import { AUGMENTS } from '../config/augments.js';
 import { RULES } from '../protocol.js';
 import { applyStatus, recompute } from './statusSystem.js';
+import { cleanupUnit } from './tuntian.js';
 
 export function safeRadius(map, t) {
   for (const p of map.shrink) {
@@ -38,8 +39,9 @@ export function initMatch(w, opts = {}) {
 export function setPrep(w, slot, { heroId, passiveId, spellId, ready } = {}) {
   const p = w.players[slot];
   if (!p || w.match.phase !== 'prep') return false;
-  if (heroId && HEROES[heroId]) p.heroId = heroId;
+  if (heroId && HEROES[heroId] && heroId !== p.heroId) { p.heroId = heroId; p.passiveId = null; p.ready = false; }   // 换英雄：被动重选
   const h = HEROES[p.heroId];
+  if (p.passiveId && !h.passives.some(x => x.id === p.passiveId)) p.passiveId = null;
   if (passiveId && h.passives.some(x => x.id === passiveId)) p.passiveId = passiveId;
   if (spellId && SPELLS[spellId]) p.spellId = spellId;
   if (ready !== undefined) p.ready = !!ready && !!p.passiveId;
@@ -59,6 +61,7 @@ export function createUnit(w, p, spawn) {
     aim: { x: spawn.x <= 0 ? 1 : -1, y: 0 }, buffer: null, bufQ: [], windStacks: 0, windTimer: 0,
     lastDamagedAt: w.time, stillArmed: true, dr: { count: 0, timer: 0 }, ironIcd: 0, nextBasicSlow: false,
     dead: false, stats: { dmg: 0 },
+    resource: h.refine ? h.refine.start : 0, devouredById: 0, devouredTargetId: 0, devourT: 0, digestT: 0, spitFlight: null, latch: null,
   };
   recompute(w, u);
   return u;
@@ -129,13 +132,13 @@ export function updateRound(w) {
   if (m.roundTicks % every === 0) {
     const dps = zoneDps(map, m.roundTime - 1e-9);
     if (dps > 0) for (const u of w.units) {
-      if (!u.dead && Math.hypot(u.x, u.y) > m.zoneR) w.fx.dealDamage(w, null, u, dps * map.zoneTickInterval, 'true', { kind: 'zone' });
+      if (!u.dead && !u.devouredById && !u.spitFlight && Math.hypot(u.x, u.y) > m.zoneR) w.fx.dealDamage(w, null, u, dps * map.zoneTickInterval, 'true', { kind: 'zone' });
     }
   }
   if (m.rune.state === 'pending' && m.roundTime >= map.rune.spawnAt - 1e-9) { m.rune.state = 'active'; emit(w, { e: 'runeSpawn' }); }
   if (m.rune.state === 'active') {
     for (const u of w.units) {
-      if (u.dead) continue;
+      if (u.dead || u.devouredById || u.spitFlight) continue;
       if (Math.hypot(u.x - m.rune.x, u.y - m.rune.y) <= map.rune.pickupRadius + u.radius) {
         applyStatus(w, u, { type: 'rune', key: 'rune', dur: map.rune.duration, src: u.id });
         m.rune.state = 'taken';
@@ -170,7 +173,7 @@ export function endRound(w, team, reason) {
     if (m.wins[team] >= RULES.roundsToWin) { m.winner = team; m.endReason = reason; }
   }
   m.phase = 'roundEnd'; m.phaseT = RULES.roundEndTime;
-  for (const u of w.units) { u.cast = null; u.dash = null; }
+  for (const u of w.units) { u.cast = null; u.dash = null; cleanupUnit(w, u); }
   emit(w, { e: 'roundEnd', win: team, r: reason, wins: m.wins.slice() });
 }
 

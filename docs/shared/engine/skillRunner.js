@@ -6,6 +6,7 @@ import { AUGMENT_BY_ID } from '../config/augments.js';
 import { RULES } from '../protocol.js';
 import { castSpell } from './spells.js';
 import { SPELLS } from '../config/spells.js';
+import { refineTick, releaseBlast, cancelCharge, launchTongue, stepTongue, doSpit, flameTick, flameSteer, cleanupUnit, isSwallowed } from './tuntian.js';
 
 export const SLOTS = ['basic', 's1', 's2', 's3', 'sp'];
 export const heroOf = u => HEROES[u.heroId];
@@ -34,7 +35,9 @@ export function consumeInputs(w) {
           if (seq <= p.lastSeq) continue;
           p.lastSeq = seq;
           if (!SLOTS.includes(act.slot)) continue;
-          u.bufQ.push({ slot: act.slot, ax: Number(act.ax) || 0, ay: Number(act.ay) || 0, ttl: RULES.inputBuffer });
+          const ph = act.ph === 'down' || act.ph === 'up' || act.ph === 'cancel' ? act.ph : undefined;
+          if (ph === 'up' || ph === 'cancel') { chargeSignal(w, u, act.slot, ph); continue; }
+          u.bufQ.push({ slot: act.slot, ax: Number(act.ax) || 0, ay: Number(act.ay) || 0, ttl: RULES.inputBuffer, ph });
           if (u.bufQ.length > 6) u.bufQ.shift();
         }
         inp.acts = [];
@@ -44,7 +47,7 @@ export function consumeInputs(w) {
     if (u.bufQ.length) {
       const keep = [];
       for (const b of u.bufQ) {
-        if (tryStart(w, u, b.slot, b.ax, b.ay)) continue;
+        if (tryStart(w, u, b.slot, b.ax, b.ay, b.ph)) continue;
         b.ttl -= DT;
         if (b.ttl > 0) keep.push(b);
       }
@@ -52,6 +55,17 @@ export function consumeInputs(w) {
     }
     u.buffer = u.bufQ[0] || null;
   }
+}
+
+/** 蓄力技能：松手 / 取消。若蓄力尚未开始（仍在缓冲中），把缓冲的按下标记为点按或移除 */
+function chargeSignal(w, u, slot, ph) {
+  const c = u.cast;
+  if (c && c.kind === 'chargeBlast' && c.slot === slot) {
+    if (ph === 'cancel') cancelCharge(w, u, c); else c.release = true;
+    return;
+  }
+  const i = u.bufQ.findIndex(b => b.slot === slot && b.ph === 'down');
+  if (i >= 0) { if (ph === 'cancel') u.bufQ.splice(i, 1); else u.bufQ[i].ph = 'tap'; }
 }
 
 function autoTarget(w, u, maxD) {
@@ -72,12 +86,13 @@ export function cooldownFor(u, slot, sk) {
 }
 
 /** 尝试开始一次施法；成功返回 true */
-export function tryStart(w, u, slot, ax, ay) {
-  if (u.dead) return false;
+export function tryStart(w, u, slot, ax, ay, ph) {
+  if (u.dead || isSwallowed(u)) return false;            // 被吞入体内 / 吐出飞行中：无法行动
   if (slot === 'sp') return castSpell(w, u, ax, ay);      // 小技能不占用施法槽，可在技能前摇中释放
   const sk = skillOf(u, slot);
   if (!sk) return false;
   const f = u.flags;
+  if (sk.kind === 'tongue' && u.devouredTargetId) return doSpit(w, u, ax, ay);   // 二段：吐出
   if (u.dash) return false;
   if (u.cast) {
     // 技能可以取消普攻后摇
@@ -87,6 +102,7 @@ export function tryStart(w, u, slot, ax, ay) {
   if (u.cds[slot] > 1e-6 && !w.debug.infiniteCd) return false;
   if (slot === 'basic' ? !f.canAttack : !f.canCast) return false;
   if (sk.kind === 'dashStrike' && !f.canDash) return false;
+  if (sk.kind === 'flameBreath' && !(u.resource >= sk.cost - 1e-6)) return false;   // 炼化不足 1 格
   let dir = norm(ax, ay);
   if (dir.d === 0) {
     const t = autoTarget(w, u, slot === 'basic' ? 420 : 720);
@@ -95,10 +111,24 @@ export function tryStart(w, u, slot, ax, ay) {
   }
   u.facing = Math.atan2(dir.y, dir.x);
   const cd = cooldownFor(u, slot, sk);
-  u.cds[slot] = w.debug.infiniteCd ? 0 : cd;
-  u.cdMax[slot] = cd;
   const kind = slot === 'basic' ? 'basic' : sk.kind;
-  const moveMult = kind === 'basic' ? sk.castMoveMult : kind === 'dashStrike' ? 0 : kind === 'counterStance' ? sk.moveMult : (sk.castMoveMult ?? 0.2);
+  if (kind !== 'chargeBlast') { u.cds[slot] = w.debug.infiniteCd ? 0 : cd; }   // 蓄力技能在松手时进入冷却
+  u.cdMax[slot] = cd;
+  if (kind === 'chargeBlast') {
+    u.cast = { slot, kind, phase: 'charge', t: 0, windup: 0, ax: dir.x, ay: dir.y, moveMult: sk.chargeMoveMult, hit: [], refunded: false, countered: false, release: ph !== 'down' };
+    emit(w, { e: 'cast', u: u.id, slot, ax: round2(dir.x), ay: round2(dir.y) });
+    return true;
+  }
+  if (kind === 'flameBreath') {
+    const R = u.resource;
+    const wide = R < heroOf(u).refine.max - 1e-6;          // 释放瞬间（消耗前）炼化未满 -> 宽焰
+    u.resource = Math.max(0, R - sk.cost);
+    u.cast = { slot, kind, phase: 'active', t: 0, windup: 0, ax: dir.x, ay: dir.y, moveMult: sk.castMoveMult, hit: [], refunded: false, countered: false, wide, tickT: sk.tick };
+    u.aim = { x: dir.x, y: dir.y };   // 触屏无持续瞄准时，火焰保持释放方向（仅随之后的瞄准输入转向）
+    emit(w, { e: 'cast', u: u.id, slot, ax: round2(dir.x), ay: round2(dir.y), wd: wide ? 1 : 0 });
+    return true;
+  }
+  const moveMult = kind === 'basic' ? sk.castMoveMult : kind === 'dashStrike' ? 0 : kind === 'counterStance' ? sk.moveMult : kind === 'tongue' ? 0.3 : (sk.castMoveMult ?? 0.2);
   u.cast = { slot, kind, phase: kind === 'counterStance' ? 'active' : 'windup', t: 0, windup: sk.windup || 0, ax: dir.x, ay: dir.y, moveMult, hit: [], refunded: false, countered: false };
   emit(w, { e: 'cast', u: u.id, slot, ax: round2(dir.x), ay: round2(dir.y) });
   if (kind === 'counterStance') {
@@ -118,6 +148,7 @@ export function tickUnitTimers(w, u, dt) {
     if (s === 'basic') u.cds[s] = Math.max(0, u.cds[s] - dt * fr);
     else u.cds[s] = Math.max(0, u.cds[s] - dt * rate * fr);
   }
+  refineTick(w, u, dt);
   if (u.combo.timer > 0) { u.combo.timer -= dt; if (u.combo.timer <= 0) { u.combo.timer = 0; u.combo.idx = 0; } }
   if (u.passiveId === 'stillWater' && u.stillArmed) {
     const p = passiveOf(u);
@@ -143,6 +174,7 @@ export function updateCasts(w) {
     const interrupted = f.stunned || (c.slot === 'basic' ? f.disarmed : (f.silenced || (c.kind === 'dashStrike' && f.rooted)));
     if (interrupted) {
       if (c.phase === 'windup') u.cds[c.slot] = 0;            // 前摇被打断：冷却回滚
+      if (c.kind === 'chargeBlast') u.cds[c.slot] = Math.min(u.cds[c.slot], 1);
       if (c.kind === 'counterStance') endStance(w, u, false);
       if (u.dash && u.dash.cast === c) u.dash = null;
       u.cast = null;
@@ -172,6 +204,21 @@ export function updateCasts(w) {
           emit(w, { e: 'wave', u: u.id });
         } else if (c.phase === 'recovery' && c.t >= c.windup + (sk.recovery || 0.1) - 1e-9) u.cast = null;
         break;
+      case 'chargeBlast':
+        if (c.release || c.t >= sk.maxHold - 1e-9) releaseBlast(w, u, c);
+        break;
+      case 'tongue':
+        if (c.phase === 'windup' && c.t >= c.windup - 1e-9) { c.phase = 'recovery'; launchTongue(w, u, c); }
+        else if (c.phase === 'recovery' && c.t >= c.windup + sk.recovery - 1e-9) u.cast = null;
+        break;
+      case 'flameBreath': {
+        const a = norm(u.aim.x, u.aim.y);
+        if (a.d > 0) flameSteer(u, c, sk);
+        c.tickT += DT;
+        while (c.tickT >= sk.tick - 1e-9 && u.cast === c) { c.tickT -= sk.tick; flameTick(w, u, c); }
+        if (u.cast === c && c.t >= sk.dur - 1e-9) { u.cast = null; emit(w, { e: 'flameEnd', u: u.id }); }
+        break;
+      }
       default: u.cast = null;
     }
   }
@@ -262,7 +309,7 @@ function damageMultOf(w, src, t) {
 /** 可选中判定 -> 伤害倍率/承伤倍率 -> 护盾吸收 -> 扣血 -> (调用方施加状态) -> 被动/强化钩子 */
 export function dealDamage(w, src, t, base, type, opt = {}) {
   if (!t || t.dead) return 0;
-  if (t.flags.untargetable) { emit(w, { e: 'immune', u: t.id, st: 'dmg' }); return 0; }
+  if (t.flags.untargetable && !opt.bypass) { if (opt.kind !== 'dot' && opt.kind !== 'zone') emit(w, { e: 'immune', u: t.id, st: 'dmg' }); return 0; }
   let amt = Number.isFinite(base) ? base : 0;
   if (src) amt *= damageMultOf(w, src, t);
   if (type !== 'true') amt *= t.flags.damageTakenMult;
@@ -286,7 +333,7 @@ export function dealDamage(w, src, t, base, type, opt = {}) {
     const before = src.hp; src.hp = Math.min(src.maxHp, src.hp + heal);
     if (src.hp - before >= 1) emit(w, { e: 'heal', u: src.id, a: Math.round(src.hp - before) });
   }
-  const k = opt.kind === 'zone' ? 'zone' : opt.slam ? 'slam' : opt.exec ? 'exec' : type === 'true' ? 'true' : 'phys';
+  const k = opt.kind === 'zone' ? 'zone' : opt.kind === 'devour' ? 'devour' : opt.kind === 'dot' ? 'burn' : opt.slam ? 'slam' : opt.exec ? 'exec' : type === 'true' ? 'true' : 'phys';
   emit(w, { e: 'dmg', u: t.id, s: src ? src.id : 0, a: Math.round(amt), ab: Math.round(absorbed), k, x: Math.round(t.x), y: Math.round(t.y) });
   if (t.hp <= 1e-6) { kill(w, t, src); return amt; }
   if (src && src.teamId !== t.teamId && t.cast && t.cast.kind === 'counterStance' && !t.cast.countered && opt.kind !== 'zone' && opt.kind !== 'dot') {
@@ -297,6 +344,7 @@ export function dealDamage(w, src, t, base, type, opt = {}) {
 
 function kill(w, t, src) {
   t.hp = 0; t.dead = true; t.cast = null; t.dash = null; t.forced = null;
+  cleanupUnit(w, t);
   t.statuses = []; t.shields = []; t.windStacks = 0;
   recompute(w, t);
   emit(w, { e: 'death', u: t.id, s: src ? src.id : 0, x: Math.round(t.x), y: Math.round(t.y) });
@@ -349,6 +397,7 @@ export function onWallSlam(w, u, f, h, speed) {
 export function updateProjectiles(w) {
   const keep = [];
   for (const p of w.projectiles) {
+    if (p.kind === 'tongue') { if (stepTongue(w, p)) keep.push(p); continue; }
     const owner = getUnit(w, p.owner);
     const step = p.speed * DT;
     let len = Math.min(step, p.range - p.travel);

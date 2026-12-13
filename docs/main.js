@@ -3,7 +3,7 @@ import { createWorld, tick, snapshot, drainEvents, setInput, DT } from './shared
 import { setPrep, pickAugment, rerollAugment, debugResetRound } from './shared/engine/matchFlow.js';
 import { createAI, aiThink, AI_LEVELS } from './shared/engine/ai.js';
 import { resolveStatic } from './shared/engine/physics.js';
-import { HEROES, DEFAULT_HERO } from './shared/config/heroes/index.js';
+import { HEROES, HERO_LIST, DEFAULT_HERO } from './shared/config/heroes/index.js';
 import { MAPS } from './shared/config/maps.js';
 import { SPELLS, SPELL_LIST, DEFAULT_SPELL } from './shared/config/spells.js';
 import { ICONS } from './icons.js';
@@ -16,7 +16,7 @@ import { audio } from './audio.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const STATUS_NAME = { stun: '眩晕', knockup: '击飞', knockback: '击退', pull: '牵引', silence: '沉默', root: '定身', disarm: '缴械', slow: '减速', amp: '破甲', dot: '持续伤害', unstoppable: '霸体', untargetable: '不可选中', haste: '加速', tenacity: '韧性', dmgReduce: '减伤', rune: '锋芒', cleanseGrace: '净化', dmg: '伤害' };
+const STATUS_NAME = { devour: '吞噬', stun: '眩晕', knockup: '击飞', knockback: '击退', pull: '牵引', silence: '沉默', root: '定身', disarm: '缴械', slow: '减速', amp: '破甲', dot: '持续伤害', unstoppable: '霸体', untargetable: '不可选中', haste: '加速', tenacity: '韧性', dmgReduce: '减伤', rune: '锋芒', cleanseGrace: '净化', dmg: '伤害' };
 
 // ---------------- 插值 ----------------
 function lerpAngle(a, b, t) { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return a + d * t; }
@@ -52,7 +52,7 @@ class LocalSession {
   view() { return interp(this.prev, this.cur, this.acc / DT); }
   takeEvents() { const e = this.pending; this.pending = []; return e; }
   refresh() { this.cur = snapshot(this.w); this.prev = this.cur; }
-  prep(passiveId, ready, spellId) { setPrep(this.w, 0, { heroId: DEFAULT_HERO, passiveId, spellId, ready }); this.refresh(); }
+  prep(passiveId, ready, spellId, heroId) { setPrep(this.w, 0, { heroId: heroId || DEFAULT_HERO, passiveId, spellId, ready }); this.refresh(); }
   pick(id) { pickAugment(this.w, 0, id); this.refresh(); }
   reroll() { rerollAugment(this.w, 0); this.refresh(); }
   close() {}
@@ -107,7 +107,7 @@ class RemoteSession {
     return v;
   }
   takeEvents() { const e = this.pending; this.pending = []; return e; }
-  prep(passiveId, ready, spellId) { this.net.send({ type: C2S.PREP, heroId: DEFAULT_HERO, passiveId, spellId, ready }); }
+  prep(passiveId, ready, spellId, heroId) { this.net.send({ type: C2S.PREP, heroId: heroId || DEFAULT_HERO, passiveId, spellId, ready }); }
   pick(id) { this.net.send({ type: C2S.AUG_PICK, id }); }
   reroll() { this.net.send({ type: C2S.AUG_REROLL }); }
   close() { if (!this.closed) { this.closed = true; this.net.send({ type: C2S.LEAVE }); } }
@@ -189,7 +189,7 @@ $('#m-soon').addEventListener('click', () => toast('3v3 团队角斗场即将开
 
 function startSession(s) {
   if (app.session) app.session.close();
-  app.session = s; app.selPassive = null; app.selSpell = null; app.uiKey = ''; app.hudKey = ''; app.log = []; app.lastView = null;
+  app.session = s; app.selPassive = null; app.selSpell = null; app.selHero = null; app.uiKey = ''; app.hudKey = ''; app.log = []; app.lastView = null;
   rnd.fx = []; rnd.nums = []; rnd.trails.clear();
   document.body.classList.add('in-game');
   $('#lobby').classList.add('hidden');
@@ -241,7 +241,18 @@ function sfxFor(e, v, s) {
   const mineId = id => { const u = v.u.find(x => x.id === id); return !!u && u.s === s.mySlot; };
   switch (e.e) {
     case 'swing': audio.sfx('swing', e.cb, mineId(e.u)); break;
-    case 'cast': if (e.slot === 's2') audio.sfx('stance', 0, mineId(e.u)); else if (e.slot === 's3') audio.sfx('charge', 0, mineId(e.u)); break;
+    case 'cast': {
+      const cu = v.u.find(x => x.id === e.u);
+      if (cu && cu.h === 'tuntian') { if (e.slot === 's1') audio.sfx('ttCharge', 0, mineId(e.u)); else if (e.slot === 's3') audio.sfx('flame', 0, mineId(e.u)); break; }
+      if (e.slot === 's2') audio.sfx('stance', 0, mineId(e.u)); else if (e.slot === 's3') audio.sfx('charge', 0, mineId(e.u)); break;
+    }
+    case 'roar': audio.sfx('roar', e.k, mineId(e.u)); break;
+    case 'tongue': audio.sfx('tongue', 0, mineId(e.u)); break;
+    case 'tongueHit': audio.sfx('tongueHit', 0, true); break;
+    case 'devour': audio.sfx('gulp', 0, true); break;
+    case 'spit': audio.sfx('spit', 0, true); break;
+    case 'spitLand': audio.sfx('spitLand', 0, true); break;
+    case 'refineFull': if (mineId(e.u)) audio.sfx('refine', 0, true); break;
     case 'dash': audio.sfx('dash', 0, mineId(e.u)); break;
     case 'spell': audio.sfx(e.id, 0, mineId(e.u)); break;
     case 'redirect': audio.sfx('redirect', 0, mineId(e.u)); break;
@@ -251,7 +262,7 @@ function sfxFor(e, v, s) {
     case 'slash': if (e.k === 'counter') audio.sfx('counterSlash', 0, mineId(e.u)); else audio.sfx('stanceMiss', 0, mineId(e.u)); break;
     case 'counter': audio.sfx('clang', 0, true); break;
     case 'wallSlam': audio.sfx('wallSlam', 0, true); break;
-    case 'dmg': if (e.a > 0) audio.sfx('hit', e.k, mineId(e.u) || mineId(e.s)); break;
+    case 'dmg': if (e.a > 0) { if (e.k === 'devour') audio.sfx('digest', 0, true); else if (e.k === 'burn') audio.sfx('burn', 0, mineId(e.u) || mineId(e.s)); else audio.sfx('hit', e.k, mineId(e.u) || mineId(e.s)); } break;
     case 'status':
       if (e.st === 'knockback') audio.sfx('knockback', 0, mineId(e.u));
       else if (e.st === 'knockup') audio.sfx('knockup', 0, mineId(e.u));
@@ -280,7 +291,7 @@ function handleEvents(v, evs) {
       case 'dmg': {
         const jitter = (Math.random() - 0.5) * 24;
         if (e.a > 0) {
-          const map = { phys: [COLORS.white, 16, ''], true: [COLORS.true, 17, '✦'], exec: [COLORS.exec, 23, ''], slam: [COLORS.gold, 21, ''], zone: [COLORS.zoneDmg, 13, ''] };
+          const map = { devour: ['#f472b6', 15, ''], burn: ['#fb923c', 13, ''], phys: [COLORS.white, 16, ''], true: [COLORS.true, 17, '✦'], exec: [COLORS.exec, 23, ''], slam: [COLORS.gold, 21, ''], zone: [COLORS.zoneDmg, 13, ''] };
           const [col, size, pre] = map[e.k] || map.phys;
           rnd.addNum({ x: e.x, y: e.y, text: pre + e.a + (e.k === 'exec' ? '!' : ''), col, size, dur: e.k === 'zone' ? 650 : 850, dx: jitter, dy: 0 });
         }
@@ -330,6 +341,31 @@ function handleEvents(v, evs) {
         if (s.mode === 'ai') pushLog(`${unitName(v, e.u)} 释放 ${sp.name}`);
         break;
       }
+      case 'roar': {
+        rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 20, r1: e.r, col: '#f59e0b', lw: 7, dur: 380 });
+        rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 10, r1: e.r * 0.8, col: '#c084fc', lw: 4, dur: 460 });
+        rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: e.r * 0.4, r1: e.r * 1.05, col: '#fde68a', lw: 2, dur: 520 });
+        rnd.addFx({ type: 'flash', x: e.x, y: e.y, r: e.r * 0.7, col: '#f59e0b', dur: 220 });
+        rnd.shake = Math.max(rnd.shake, 6 + 8 * e.k); break;
+      }
+      case 'chargeCancel': { const u = pos(e.u); if (u) rnd.addFx({ type: 'ring', x: u.x, y: u.y, r0: 60, r1: 20, col: '#94a3b8', lw: 2, dur: 260 }); break; }
+      case 'tongueHit': rnd.addFx({ type: 'spark', x: e.x, y: e.y, col: '#f472b6', dur: 300, seed: 1.1 }); rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 34, r1: 12, col: '#f472b6', lw: 3, dur: 300 }); break;
+      case 'devour': {
+        const u = pos(e.u); if (!u) break;
+        rnd.addFx({ type: 'ring', x: u.x, y: u.y, r0: 110, r1: 26, col: '#f472b6', lw: 5, dur: 360 });
+        rnd.addFx({ type: 'flash', x: u.x, y: u.y, r: 70, col: '#c084fc', dur: 260 });
+        rnd.shake = Math.max(rnd.shake, 5);
+        if (s.mode === 'ai') pushLog(`${unitName(v, e.u)} 吞噬了 ${unitName(v, e.t)}`);
+        break;
+      }
+      case 'spit': rnd.addFx({ type: 'spitArc', x: e.x0, y: e.y0, x0: e.x0, y0: e.y0, x1: e.x1, y1: e.y1, dur: 300 }); rnd.addFx({ type: 'ring', x: e.x1, y: e.y1, r0: 20, r1: 60, col: '#f472b6', lw: 2, dur: 300 }); break;
+      case 'spitLand': {
+        rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 10, r1: e.r * 1.4, col: '#f472b6', lw: 6, dur: 420 });
+        rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 6, r1: e.r, col: '#facc15', lw: 3, dur: 520 });
+        rnd.addFx({ type: 'spark', x: e.x, y: e.y, col: '#f472b6', dur: 360, seed: 0.5 });
+        rnd.shake = Math.max(rnd.shake, 8); break;
+      }
+      case 'refineFull': { const u = pos(e.u); if (u) { rnd.addFx({ type: 'ring', x: u.x, y: u.y, r0: 30, r1: 70, col: '#fbbf24', lw: 3, dur: 420 }); if (u.s === s.mySlot) rnd.addNum({ x: u.x, y: u.y, text: '炼化满', col: '#fbbf24', size: 13, dur: 800, dx: 0, dy: -34 }); } break; }
       case 'heal': { const u = pos(e.u); if (u) rnd.addNum({ x: u.x, y: u.y, text: '+' + e.a, col: '#4ade80', size: 14, dur: 700, dx: -16, dy: -10 }); break; }
       case 'dash': { const u = pos(e.u); if (u) rnd.addFx({ type: 'ring', x: u.x, y: u.y, r0: 12, r1: 40, col: teamCol(u), lw: 2, dur: 240 }); break; }
       case 'refund': { const u = pos(e.u); if (u && u.s === s.mySlot) rnd.addNum({ x: u.x, y: u.y, text: '冷却返还', col: '#5eead4', size: 12, dur: 700, dx: 0, dy: -20 }); break; }
@@ -382,21 +418,21 @@ function updateOverlay(v) {
   const s = app.session, me = v.pl[s.mySlot], opp = v.pl.find(p => p.tm !== s.myTeam);
   const ov = $('#overlay');
   let key = v.ph;
-  if (v.ph === 'prep') key += '|' + (app.selPassive || me.pa) + '|' + (app.selSpell || me.sp) + '|' + me.rd + '|' + (opp && opp.rd) + '|' + Math.ceil(v.pt);
+  if (v.ph === 'prep') key += '|' + (app.selHero || me.h) + '|' + (app.selPassive || me.pa) + '|' + (app.selSpell || me.sp) + '|' + me.rd + '|' + (opp && opp.rd) + '|' + Math.ceil(v.pt);
   else if (v.ph === 'augment') key += '|' + me.of.join(',') + '|' + me.pk + '|' + me.rr + '|' + Math.ceil(v.pt) + '|' + (opp && opp.pk);
   else if (v.ph === 'matchEnd') key += '|' + v.win;
   else key = 'none';
   if (key === app.uiKey) return;
   app.uiKey = key;
-  const hero = HEROES[me.h || DEFAULT_HERO];
+  const hero = HEROES[(v.ph === 'prep' && app.selHero) || me.h || DEFAULT_HERO];
   if (v.ph === 'prep') {
-    const sel = app.selPassive || me.pa, selSp = app.selSpell || me.sp || DEFAULT_SPELL, spInfo = SPELLS[selSp];
+    const sel = (app.selPassive && hero.passives.some(p => p.id === app.selPassive)) ? app.selPassive : (hero.passives.some(p => p.id === me.pa) ? me.pa : null), selSp = app.selSpell || me.sp || DEFAULT_SPELL, spInfo = SPELLS[selSp];
     ov.className = 'show';
     ov.innerHTML = `<div class="panel prep">
-      <div class="panel-h"><b>准备阶段</b><span class="pill">${Math.ceil(v.pt)}s</span></div>
+      <div class="panel-h"><b>准备阶段</b><div class="hero-pick">${HERO_LIST.map(h => `<button class="hcard ${h.id === hero.id ? 'sel' : ''}" style="--c:${h.color}" data-act="hero" data-id="${h.id}" ${me.rd ? 'disabled' : ''} type="button">${ICONS['hero_' + h.id] || ''}<span><b>${h.name}</b><small>${h.title}</small></span></button>`).join('')}</div><span class="pill">${Math.ceil(v.pt)}s</span></div>
       <div class="prep-body">
         <div class="hero-card">
-          <div class="hero-top">${heroIcon()}<div><b>${hero.name}</b><small>${hero.title} · 生命 ${hero.stats.maxHp} · 移速 ${hero.stats.moveSpeed}</small></div></div>
+          <div class="hero-top">${ICONS['hero_' + hero.id] ? '<i class="hero-svg">' + ICONS['hero_' + hero.id] + '</i>' : heroIcon()}<div><b>${hero.name}</b><small>${hero.title} · 生命 ${hero.stats.maxHp} · 移速 ${hero.stats.moveSpeed}</small></div></div>
           <ul class="kit">
             <li><em>普攻</em><b>${hero.basic.name}</b><span>${hero.basic.desc}</span></li>
             ${hero.skills.map((k, i) => `<li><em>${['Q', 'E', 'R', 'F'][i]}</em><b>${k.name}</b><span>${k.desc}</span></li>`).join('')}
@@ -443,9 +479,11 @@ $('#overlay').addEventListener('click', e => {
   const s = app.session; if (!s) return;
   const act = b.dataset.act;
   const curSp = () => app.selSpell || (app.lastView && app.lastView.pl[s.mySlot].sp) || DEFAULT_SPELL;
-  if (act === 'passive') { app.selPassive = b.dataset.id; s.prep(app.selPassive, false, curSp()); app.uiKey = ''; }
-  else if (act === 'spell') { app.selSpell = b.dataset.id; s.prep(app.selPassive, false, app.selSpell); app.uiKey = ''; }
-  else if (act === 'ready') { s.prep(app.selPassive, true, curSp()); app.uiKey = ''; }
+  const curHero = () => app.selHero || (app.lastView && app.lastView.pl[s.mySlot].h) || DEFAULT_HERO;
+  if (act === 'hero') { if (b.dataset.id !== curHero()) { app.selHero = b.dataset.id; app.selPassive = null; s.prep(null, false, curSp(), app.selHero); } app.uiKey = ''; }
+  else if (act === 'passive') { app.selPassive = b.dataset.id; s.prep(app.selPassive, false, curSp(), curHero()); app.uiKey = ''; }
+  else if (act === 'spell') { app.selSpell = b.dataset.id; s.prep(app.selPassive, false, app.selSpell, curHero()); app.uiKey = ''; }
+  else if (act === 'ready') { s.prep(app.selPassive, true, curSp(), curHero()); app.uiKey = ''; }
   else if (act === 'aug') { s.pick(b.dataset.id); app.uiKey = ''; }
   else if (act === 'reroll') { s.reroll(); app.uiKey = ''; }
   else if (act === 'again') startSession(new LocalSession(s.level));
@@ -469,11 +507,14 @@ function frame(now) {
       const meU = v.u.find(u => u.s === s.mySlot);
       const playing = v.ph === 'round' || v.ph === 'countdown';
       if (playing !== ctl.enabled) ctl.setEnabled(playing);
-      rnd.draw({ state: v, me: { unitId: meU ? meU.id : -1, team: s.myTeam }, t: now, aim: ctl.aim && ctl.aim.dragging ? ctl.aim : null, debug: app.debug.hitbox });
+      rnd.draw({ state: v, me: { unitId: meU ? meU.id : -1, team: s.myTeam }, t: now, aim: ctl.aim && ctl.aim.dragging ? { ...ctl.aim, spit: ctl.spitMode } : null, debug: app.debug.hitbox });
       if (rnd.heroScreen) ctl.heroScreen = rnd.heroScreen;
       const mySp = (v.pl[s.mySlot] && v.pl[s.mySlot].sp) || DEFAULT_SPELL;
-      if (mySp !== ctl.spellId && !ctl.aim) ctl.setLoadout(HEROES[DEFAULT_HERO], mySp);
-      ctl.setCooldowns(meU, HEROES[DEFAULT_HERO]);
+      const myHero = HEROES[(meU && meU.h) || (v.pl[s.mySlot] && v.pl[s.mySlot].h)] || HEROES[DEFAULT_HERO];
+      if ((mySp !== ctl.spellId || !ctl.hero || myHero.id !== ctl.hero.id) && !ctl.aim && !ctl.mouseCharge && !ctl.keyCharge) ctl.setLoadout(myHero, mySp);
+      ctl.setCooldowns(meU, myHero);
+      if (meU) { ctl.setSpitMode(!!meU.dt); ctl.setResource(meU.rs || 0); }
+      ctl.worldScale = rnd.cam.s;
       audio.setBgm(v.ph === 'round' ? (v.rt >= 55 ? 'tension' : 'battle') : 'calm');
       updateHUD(v);
       updateOverlay(v);

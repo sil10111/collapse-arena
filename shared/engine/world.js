@@ -5,6 +5,7 @@ import { updateStatuses, recompute, shieldTotal } from './statusSystem.js';
 import { arbiter } from './physics.js';
 import { consumeInputs, tickUnitTimers, updateCasts, updateProjectiles, processPending, dealDamage, dashSweep, onDashEnd, onWallSlam } from './skillRunner.js';
 import { spellAura } from './spells.js';
+import { updateTuntian } from './tuntian.js';
 import { initMatch, updatePhase, updateRound } from './matchFlow.js';
 
 export { DT, TICK_RATE };
@@ -46,6 +47,7 @@ export function tick(w) {
     }
     updateCasts(w);                                     // 3
     arbiter(w);                                         // 4
+    updateTuntian(w);                                   // 4b 吞噬/吐出位置
     updateProjectiles(w);                               // 5
     processPending(w);
     updateRound(w);                                     // 6
@@ -69,14 +71,17 @@ export function snapshot(w) {
     pl: w.players.map(p => ({ s: p.slot, tm: p.teamId, n: p.name, h: p.heroId, pa: p.passiveId, sp: p.spellId, rd: p.ready, au: p.augments.slice(), of: p.offer.slice(), rr: p.rerolls, pk: p.picked, ai: p.isAI })),
     u: w.units.map(u => ({
       id: u.id, s: u.playerSlot, tm: u.teamId, h: u.heroId, pa: u.passiveId, sp: u.spellId, x: r1(u.x), y: r1(u.y), f: r2(u.facing),
+      rs: r2(u.resource || 0), dv: u.devouredById || 0, dt: u.devouredTargetId || 0, dT: r2(u.devourT || 0),
+      sf: u.spitFlight ? [r1(u.spitFlight.x1), r1(u.spitFlight.y1), r2(u.spitFlight.t / u.spitFlight.dur)] : null,
+      lt: u.latch ? [u.latch.tid, r2(Math.max(0, u.latch.dur - u.latch.t))] : null,
       hp: Math.round(u.hp), mhp: Math.round(u.maxHp), sh: Math.round(shieldTotal(u)),
       st: u.statuses.map(s => [s.type, r2(s.remaining), r2(s.dur)]),
-      c: u.cast ? { s: u.cast.slot, k: u.cast.kind, p: u.cast.phase, t: r2(u.cast.t), ax: r2(u.cast.ax), ay: r2(u.cast.ay) } : null,
+      c: u.cast ? { s: u.cast.slot, k: u.cast.kind, p: u.cast.phase, t: r2(u.cast.t), ax: r2(u.cast.ax), ay: r2(u.cast.ay), wd: u.cast.wide ? 1 : 0 } : null,
       cd: { basic: r2(u.cds.basic), s1: r2(u.cds.s1), s2: r2(u.cds.s2), s3: r2(u.cds.s3), sp: r2(u.cds.sp) },
       cm: { basic: r2(u.cdMax.basic), s1: r2(u.cdMax.s1), s2: r2(u.cdMax.s2), s3: r2(u.cdMax.s3), sp: r2(u.cdMax.sp) },
       ws: u.windStacks, cb: u.combo.idx, dead: u.dead, mv: u.dash ? u.dash.kind : (u.forced ? 'forced' : null),
       ms: Math.round(u.flags.moveSpeed || 0), cmv: u.flags.canMove ? 1 : 0, r: u.radius,
     })),
-    pr: w.projectiles.map(p => ({ id: p.id, x: r1(p.x), y: r1(p.y), dx: r2(p.dirX), dy: r2(p.dirY), w: p.width, tm: p.team, tr: r1(p.travel), rg: p.range })),
+    pr: w.projectiles.map(p => ({ id: p.id, k: p.kind, o: p.owner, x: r1(p.x), y: r1(p.y), dx: r2(p.dirX), dy: r2(p.dirY), w: p.width, tm: p.team, tr: r1(p.travel), rg: p.range })),
   };
 }

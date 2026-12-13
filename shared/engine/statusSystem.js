@@ -185,17 +185,27 @@ export function recompute(w, u) {
     const p = HEROES[u.heroId].passives.find(x => x.id === 'windMomentum');
     haste += u.windStacks * p.speedPerStack;
   }
+  // 吞天之兽「炼化」：满格移速 +8%（熔岩甲壳：满格减伤）
+  const hero = HEROES[u.heroId];
+  if (hero && hero.refine && u.resource >= hero.refine.max - 1e-6) {
+    haste += hero.refine.fullSpeed;
+    const pas = hero.passives.find(x => x.id === u.passiveId);
+    if (pas && pas.fullDmgReduce) dmgReduce = Math.max(dmgReduce, pas.fullDmgReduce);
+  }
+  // 被吞入体内 / 吐出飞行中：不能移动、施法、攻击，且不可被选中
+  const swallowed = !!(u.devouredById || u.spitFlight);
+  if (swallowed) untargetable = true;
   if (sprint) slowPct = 0;
   tenacity = clamp(tenacity, 0, CC_RULES.maxTenacity);
   const dead = u.dead;
-  const canMove = !dead && !stunned && !rooted;
-  const canCast = !dead && !stunned && !silenced;
-  const canAttack = !dead && !stunned && !disarmed;
+  const canMove = !dead && !stunned && !rooted && !swallowed;
+  const canCast = !dead && !stunned && !silenced && !swallowed;
+  const canAttack = !dead && !stunned && !disarmed && !swallowed;
   let speed = u.baseSpeed * (1 + haste);
   if (slowPct > 0) speed = Math.max(speed * (1 - Math.min(slowPct, 0.95)), Math.min(CC_RULES.minSlowSpeed, speed));
   if (!canMove) speed = 0;
   u.flags = {
-    stunned, rooted, silenced, disarmed, airborne, unstoppable, untargetable,
+    stunned, rooted, silenced, disarmed, airborne, unstoppable, untargetable, swallowed,
     canMove, canCast, canAttack, canDash: canMove && canCast,
     moveSpeed: speed, slowPct, haste, tenacity,
     damageTakenMult: (1 + amp) * (1 - dmgReduce),

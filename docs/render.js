@@ -64,12 +64,13 @@ export class Renderer {
     this.drawArena(state, t, false);
     for (const u of state.u) if (!u.dead) { this.drawTelegraph(u, me, t); this.drawAura(u, me, t); }
     if (aim && myU && !myU.dead) this.drawAimPreview(myU, aim);
-    for (const p of state.pr) this.drawProjectile(p, me);
+    for (const u of state.u) if (!u.dead && u.lt) this.drawLatch(u, state, me, t);
+    for (const p of state.pr) this.drawProjectile(p, me, state, t);
     this.drawTrails(state, t);
-    const sorted = state.u.slice().sort((a, b) => a.y - b.y);
-    for (const u of sorted) this.drawUnit(u, me, t);
+    const sorted = state.u.filter(u => !u.dv).sort((a, b) => a.y - b.y);
+    for (const u of sorted) this.drawUnit(u, me, t, state);
     this.drawFx(t);
-    for (const u of sorted) if (!u.dead) this.drawOverhead(u, me, t);
+    for (const u of sorted) if (!u.dead) this.drawOverhead(u, me, t, state);
     this.drawNums(t);
     if (debug) this.drawDebug(state);
     if (myU) { const s = this.ws(myU.x, myU.y); this.heroScreen = s; }
@@ -152,7 +153,22 @@ export class Renderer {
     const ctx = this.ctx, s = this.cam.s, p = this.ws(u.x, u.y), col = this.col(u, me);
     const hero = HEROES[u.h];
     const ang = Math.atan2(c.ay, c.ax);
-    if (c.k === 'dashStrike' && c.p === 'windup') {
+    if (c.k === 'chargeBlast') {          // 吞天：蓄力扩散预警环
+      const sk = hero.skills[0], k = Math.min(1, c.t / sk.chargeTime), R = (sk.radius[0] + (sk.radius[1] - sk.radius[0]) * k) * s;
+      const g = ctx.createRadialGradient(p.x, p.y, R * 0.3, p.x, p.y, R);
+      g.addColorStop(0, 'rgba(245,158,11,0)'); g.addColorStop(1, `rgba(245,158,11,${0.08 + 0.14 * k})`);
+      ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, TAU); ctx.fillStyle = g; ctx.fill();
+      ctx.setLineDash([10 * s, 7 * s]); ctx.lineDashOffset = -t * 0.04;
+      ctx.strokeStyle = k >= 1 ? `rgba(253,230,138,${0.7 + 0.3 * Math.sin(t * 0.03)})` : 'rgba(245,158,11,0.85)'; ctx.lineWidth = k >= 1 ? 4 : 2.5; ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(p.x, p.y, sk.radius[1] * s, 0, TAU); ctx.strokeStyle = 'rgba(245,158,11,0.18)'; ctx.lineWidth = 1; ctx.stroke();
+      const pr = (t % 500) / 500; ctx.beginPath(); ctx.arc(p.x, p.y, R * (1 - pr * 0.7), 0, TAU); ctx.strokeStyle = `rgba(192,132,252,${0.5 * pr})`; ctx.lineWidth = 2; ctx.stroke();
+      ctx.beginPath(); ctx.arc(p.x, p.y, (u.r + 10) * s, -Math.PI / 2, -Math.PI / 2 + TAU * k); ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 4; ctx.stroke();
+    } else if (c.k === 'tongue' && c.p === 'windup') {
+      const sk = hero.skills[1];
+      this.lineRect(p, ang, sk.range * s, sk.width * s, '#f472b6', Math.min(1, c.t / sk.windup));
+    } else if (c.k === 'flameBreath') {
+      this.drawFlame(u, c, p, ang, t);
+    } else if (c.k === 'dashStrike' && c.p === 'windup') {
       const sk = hero.skills.find(x => x.slot === c.s);
       this.lineRect(p, ang, sk.dist * s, sk.width * s, col, Math.min(1, c.t / sk.windup));
     } else if (c.k === 'piercingWave' && c.p === 'windup') {
@@ -172,6 +188,47 @@ export class Renderer {
       ctx.beginPath(); ctx.arc(p.x, p.y, (u.r + 14) * s, -Math.PI / 2, -Math.PI / 2 + TAU * k);
       ctx.strokeStyle = C.gold; ctx.lineWidth = 3; ctx.stroke();
     }
+  }
+  /** 炼狱吐息：多层几何火焰扇形（宽焰更大更炽烈） */
+  drawFlame(u, c, p, ang, t) {
+    const ctx = this.ctx, s = this.cam.s, sk = HEROES.tuntian.skills[2];
+    const wide = !!c.wd, R = (wide ? sk.wide.range : sk.range) * s, deg = wide ? sk.wide.coneDeg : sk.coneDeg;
+    const grow = Math.min(1, c.t / 0.18), fade = Math.min(1, (sk.dur - c.t) / 0.2);
+    const RR = R * grow, h = deg * Math.PI / 360;
+    const layers = wide ? [[1, '#7c2d12', 0.30], [0.86, '#ea580c', 0.38], [0.66, '#f97316', 0.5], [0.42, '#fbbf24', 0.65], [0.2, '#fef3c7', 0.8]] : [[1, '#9a3412', 0.28], [0.8, '#f97316', 0.42], [0.55, '#fbbf24', 0.6], [0.28, '#fef3c7', 0.75]];
+    for (const [k, col, a] of layers) {
+      const rr = RR * k, hh = h * (0.55 + 0.45 * k);
+      ctx.beginPath(); ctx.moveTo(p.x, p.y);
+      const n = 9;
+      for (let i = 0; i <= n; i++) {
+        const aa = ang - hh + (2 * hh) * i / n, jag = 1 + 0.07 * Math.sin(t * 0.03 + i * 1.7 + k * 5);
+        ctx.lineTo(p.x + Math.cos(aa) * rr * jag, p.y + Math.sin(aa) * rr * jag);
+      }
+      ctx.closePath(); ctx.fillStyle = hexA(col, a * fade); ctx.fill();
+    }
+    // 火舌粒子（确定性伪随机，随时间流动）
+    for (let i = 0; i < (wide ? 22 : 14); i++) {
+      const ph = ((t * 0.0022 + i * 0.137) % 1), aa = ang + (((i * 0.618) % 1) - 0.5) * 2 * h * 0.9;
+      const rr = RR * ph, sz = (wide ? 7 : 5) * s * (1 - ph * 0.6);
+      ctx.beginPath(); ctx.arc(p.x + Math.cos(aa) * rr, p.y + Math.sin(aa) * rr, sz, 0, TAU); ctx.fillStyle = hexA(ph < 0.4 ? '#fef3c7' : '#fb923c', 0.75 * (1 - ph) * fade); ctx.fill();
+    }
+    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.arc(p.x, p.y, R, ang - h, ang + h); ctx.closePath();
+    ctx.strokeStyle = hexA(wide ? '#fdba74' : '#fb923c', 0.45 * fade); ctx.lineWidth = wide ? 2.5 : 1.5; ctx.stroke();
+  }
+  /** 舌头牵连（命中后眩晕期间的舌头连线） */
+  drawLatch(u, state, me, t) {
+    const tg = state.u.find(x => x.id === u.lt[0]); if (!tg) return;
+    this.tongueLine(this.ws(u.x, u.y), this.ws(tg.x, tg.y), t, 1);
+  }
+  tongueLine(a, b, t, k) {
+    const ctx = this.ctx, s = this.cam.s, dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
+    const amp = Math.min(14, L * 0.06) * s * k;
+    for (const [lw, col] of [[11, 'rgba(131,24,67,0.9)'], [6.5, '#f472b6'], [2, 'rgba(253,242,248,0.7)']]) {
+      ctx.beginPath(); ctx.moveTo(a.x, a.y);
+      for (let i = 1; i <= 16; i++) { const f = i / 16, w = Math.sin(f * Math.PI * 3 - t * 0.025) * amp * Math.sin(f * Math.PI); ctx.lineTo(a.x + dx * f + nx * w, a.y + dy * f + ny * w); }
+      ctx.strokeStyle = col; ctx.lineWidth = lw * Math.max(0.6, s); ctx.lineCap = 'round'; ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(b.x, b.y, 9 * Math.max(0.7, s), 0, TAU); ctx.fillStyle = '#f472b6'; ctx.fill(); ctx.strokeStyle = '#831843'; ctx.lineWidth = 2; ctx.stroke();
   }
   /** 弱化光环：半径 350 的紫色衰减圈 */
   drawAura(u, me, t) {
@@ -219,16 +276,31 @@ export class Renderer {
       return;
     }
     const col = aim.cancel ? '#94a3b8' : C.white;
+    if (u.h === 'tuntian' && aim.slot === 's2' && aim.spit) {   // 吐出落点预览
+      const sk = hero.skills[1], k = Math.max(0.25, Math.min(1, ((aim.dist || 0) - 16) / 80)), d = sk.spitMin + (sk.spitRange - sk.spitMin) * k;
+      const q = this.ws(u.x + aim.dx * d, u.y + aim.dy * d), ctx = this.ctx, c2 = aim.cancel ? '#94a3b8' : '#f472b6';
+      ctx.setLineDash([6, 6]); ctx.strokeStyle = hexA(c2, 0.8); ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.quadraticCurveTo((p.x + q.x) / 2, (p.y + q.y) / 2 - 60 * s, q.x, q.y); ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(q.x, q.y, sk.spitRing * s, 0, TAU); ctx.fillStyle = hexA(c2, 0.15); ctx.fill(); ctx.strokeStyle = hexA(c2, 0.9); ctx.lineWidth = 2; ctx.stroke();
+      ctx.beginPath(); ctx.arc(p.x, p.y, sk.spitRange * s, 0, TAU); ctx.strokeStyle = hexA(c2, 0.2); ctx.lineWidth = 1; ctx.stroke();
+      return;
+    }
+    if (u.h === 'tuntian' && aim.slot === 's3') { const sk = hero.skills[2], wide = (u.rs || 0) < 3 - 1e-6; this.cone(p, ang, (wide ? sk.wide.range : sk.range) * s, wide ? sk.wide.coneDeg : sk.coneDeg, aim.cancel ? '#94a3b8' : '#fb923c', 0.10, 0.6); return; }
     if (aim.slot === 'basic') { this.cone(p, ang, hero.basic.range * s, hero.basic.coneDeg, col, 0.10, 0.6); return; }
     const sk = hero.skills.find(x => x.slot === aim.slot);
     if (!sk) return;
     if (sk.kind === 'dashStrike') this.lineRect(p, ang, sk.dist * s, sk.width * s, col, 0);
+    else if (sk.kind === 'tongue') this.lineRect(p, ang, sk.range * s, sk.width * s, aim.cancel ? col : '#f472b6', 0);
     else if (sk.kind === 'piercingWave') this.lineRect(p, ang, sk.range * s, sk.width * s, col, 0);
     if (aim.cancel) { const ctx = this.ctx; ctx.fillStyle = '#e2e8f0'; ctx.font = '700 13px system-ui'; ctx.textAlign = 'center'; ctx.fillText('松手取消', p.x, p.y - 60 * s); }
   }
 
-  drawProjectile(pr, me) {
+  drawProjectile(pr, me, state, t) {
     const ctx = this.ctx, s = this.cam.s, p = this.ws(pr.x, pr.y);
+    if (pr.k === 'tongue') {   // 弹性舌头：从兽口连到舌尖
+      const o = state && state.u.find(u => u.id === pr.o);
+      if (o) this.tongueLine(this.ws(o.x, o.y), p, t || 0, 0.6);
+      return;
+    }
     const ang = Math.atan2(pr.dy, pr.dx), col = pr.tm === me.team ? C.ally : C.enemy;
     const half = pr.w / 2 * s;
     ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(ang);
@@ -264,7 +336,50 @@ export class Renderer {
     }
   }
 
-  drawUnit(u, me, t) {
+  /** 吞天之兽：黑曜紫多边形躯体 + 熔金双角与颌冠；吞噬时腹部膨胀发光 */
+  drawBeast(u, me, t, p, y, r, col, state) {
+    const ctx = this.ctx, s = this.cam.s;
+    const full = (u.rs || 0) >= 3 - 1e-6, eating = !!u.dt;
+    const f = u.c && u.c.k !== 'chargeBlast' ? Math.atan2(u.c.ay, u.c.ax) : u.f;
+    const swell = eating ? 1.12 + 0.04 * Math.sin(t * 0.012) : (u.c && u.c.k === 'chargeBlast' ? 1 + 0.06 * Math.min(1, u.c.t) : 1);
+    if (full) { const g = ctx.createRadialGradient(p.x, y, r * 0.8, p.x, y, r * 1.9); g.addColorStop(0, 'rgba(251,191,36,0.25)'); g.addColorStop(1, 'rgba(251,191,36,0)'); ctx.beginPath(); ctx.arc(p.x, y, r * 1.9, 0, TAU); ctx.fillStyle = g; ctx.fill(); }
+    ctx.save(); ctx.translate(p.x, y); ctx.rotate(f);
+    const R = r * swell;
+    // 躯体：不规则八边形
+    const pts = [[1.05, 0], [0.75, 0.62], [0.05, 0.98], [-0.7, 0.8], [-1.0, 0.2], [-1.0, -0.2], [-0.7, -0.8], [0.05, -0.98], [0.75, -0.62]];
+    ctx.beginPath(); pts.forEach(([a, b], i) => (i ? ctx.lineTo(a * R, b * R) : ctx.moveTo(a * R, b * R))); ctx.closePath();
+    ctx.fillStyle = u.tm === me.team ? '#1e1036' : '#2a0f2a'; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = col; ctx.stroke();
+    // 背脊纹
+    ctx.strokeStyle = 'rgba(192,132,252,0.55)'; ctx.lineWidth = 2;
+    for (const k of [-0.55, -0.15, 0.25]) { ctx.beginPath(); ctx.moveTo(k * R, -0.55 * R); ctx.lineTo((k + 0.18) * R, 0); ctx.lineTo(k * R, 0.55 * R); ctx.stroke(); }
+    // 腹部吞噬光（体内有敌人）
+    if (eating) {
+      const pul = 0.6 + 0.4 * Math.sin(t * 0.018);
+      const g = ctx.createRadialGradient(-0.1 * R, 0, 2, -0.1 * R, 0, R * 0.8); g.addColorStop(0, `rgba(244,114,182,${0.85 * pul})`); g.addColorStop(1, 'rgba(244,114,182,0)');
+      ctx.beginPath(); ctx.arc(-0.1 * R, 0, R * 0.8, 0, TAU); ctx.fillStyle = g; ctx.fill();
+      ctx.beginPath(); ctx.ellipse(-0.1 * R, 0, R * 0.5, R * 0.42, 0, 0, TAU); ctx.setLineDash([4, 3]); ctx.lineDashOffset = -t * 0.02; ctx.strokeStyle = 'rgba(253,242,248,0.9)'; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
+      const tg = state && state.u.find(x => x.id === u.dt);
+      if (tg) { ctx.beginPath(); ctx.arc(-0.1 * R, 0, R * 0.22, 0, TAU); ctx.fillStyle = hexA(tg.tm === me.team ? C.ally : C.enemy, 0.9); ctx.fill(); }
+    }
+    // 颌冠（张口在前）+ 双角（熔金）
+    const jaw = (u.c && (u.c.k === 'tongue' || u.c.k === 'flameBreath')) || u.lt ? 0.32 : 0.16;
+    ctx.fillStyle = '#f59e0b';
+    ctx.beginPath(); ctx.moveTo(0.95 * R, -jaw * R); ctx.lineTo(1.35 * R, -0.08 * R); ctx.lineTo(0.8 * R, -0.42 * R); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(0.95 * R, jaw * R); ctx.lineTo(1.35 * R, 0.08 * R); ctx.lineTo(0.8 * R, 0.42 * R); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 3.5 * Math.max(0.7, s); ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0.35 * R, -0.75 * R); ctx.quadraticCurveTo(0.2 * R, -1.25 * R, -0.25 * R, -1.25 * R); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0.35 * R, 0.75 * R); ctx.quadraticCurveTo(0.2 * R, 1.25 * R, -0.25 * R, 1.25 * R); ctx.stroke();
+    // 眼
+    ctx.fillStyle = full ? '#fde68a' : '#fbbf24';
+    ctx.beginPath(); ctx.arc(0.55 * R, -0.3 * R, 3 * Math.max(0.7, s), 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(0.55 * R, 0.3 * R, 3 * Math.max(0.7, s), 0, TAU); ctx.fill();
+    if (u.id === me.unitId) { ctx.beginPath(); ctx.arc(-0.35 * R, 0, R * 0.18, 0, TAU); ctx.fillStyle = hexA(col, 0.6); ctx.fill(); }
+    ctx.restore();
+    if (u.sh > 0) { ctx.beginPath(); ctx.arc(p.x, y, r * 1.15 + 3 * s, 0, TAU); ctx.fillStyle = 'rgba(226,232,240,0.12)'; ctx.fill(); ctx.strokeStyle = 'rgba(226,232,240,0.7)'; ctx.lineWidth = 1.5; ctx.stroke(); }
+  }
+
+  drawUnit(u, me, t, state) {
     const ctx = this.ctx, s = this.cam.s, p = this.ws(u.x, u.y), r = u.r * s, col = this.col(u, me);
     this.myTeam = me.team;
     if (u.dead) {
@@ -276,6 +391,7 @@ export class Renderer {
     // 击飞：抬升 + 地面阴影
     let lift = 0;
     if (st.knockup) { const k = 1 - st.knockup[1] / Math.max(0.01, st.knockup[2]); lift = Math.sin(Math.PI * Math.min(1, k)) * 26 * s; }
+    if (u.sf) lift = Math.sin(Math.PI * Math.min(1, u.sf[2])) * 70 * s;   // 被吐出：抛物线飞行
     ctx.beginPath(); ctx.ellipse(p.x, p.y + r * 0.35, r * (lift ? 0.8 : 1.0), r * 0.42, 0, 0, TAU); ctx.fillStyle = 'rgba(0,0,0,' + (lift ? 0.25 : 0.35) + ')'; ctx.fill();
     const y = p.y - lift;
     // 状态光环
@@ -301,6 +417,10 @@ export class Renderer {
     if (st.stun || st.knockback) { // 眩晕：旋转星点
       for (let i = 0; i < 3; i++) { const a = t * 0.008 + i * TAU / 3; ctx.beginPath(); ctx.arc(p.x + Math.cos(a) * r * 0.9, y - r - 6 * s + Math.sin(a) * r * 0.3, 2.6, 0, TAU); ctx.fillStyle = '#facc15'; ctx.fill(); }
     }
+    if (st.dot) {   // 灼烧余烬
+      for (let i = 0; i < 6; i++) { const ph = ((t * 0.0015 + i / 6) % 1), a = i * 2.4; ctx.beginPath(); ctx.arc(p.x + Math.cos(a) * r * 0.8, y - ph * 34 * s + Math.sin(a) * r * 0.3, (3.2 - ph * 2.2) * Math.max(0.7, s), 0, TAU); ctx.fillStyle = hexA(ph < 0.5 ? '#fbbf24' : '#f97316', 0.9 * (1 - ph)); ctx.fill(); }
+    }
+    if (u.h === 'tuntian') { this.drawBeast(u, me, t, p, y, r, col, state); return; }
     // 本体
     ctx.beginPath(); ctx.arc(p.x, y, r, 0, TAU);
     ctx.fillStyle = u.tm === me.team ? '#0c2a3d' : '#3a1220'; ctx.fill();
@@ -331,12 +451,15 @@ export class Renderer {
     }
   }
 
-  drawOverhead(u, me, t) {
+  drawOverhead(u, me, t, state) {
     const ctx = this.ctx, s = this.cam.s, p = this.ws(u.x, u.y);
     const st = u.st;
     const knock = st.find(x => x[0] === 'knockup');
-    const lift = knock ? Math.sin(Math.PI * Math.min(1, 1 - knock[1] / Math.max(0.01, knock[2]))) * 26 * s : 0;
-    const bw = 58, bh = 6, x = p.x - bw / 2, y = p.y - u.r * s - 22 - lift;
+    let lift = knock ? Math.sin(Math.PI * Math.min(1, 1 - knock[1] / Math.max(0.01, knock[2]))) * 26 * s : 0;
+    if (u.sf) lift = Math.sin(Math.PI * Math.min(1, u.sf[2])) * 70 * s;
+    const beast = u.h === 'tuntian';
+    const bw = 58, bh = 6, x = p.x - bw / 2, y = p.y - u.r * s * (beast ? 1.3 : 1) - (beast ? 30 : 22) - lift;
+    if (beast) this.drawRefineBar(u, me, t, p.x, y + bh + 5, state);
     const col = this.col(u, me);
     const tot = Math.max(u.mhp, u.hp + u.sh);
     ctx.fillStyle = 'rgba(2,6,23,0.75)'; ctx.fillRect(x - 1, y - 1, bw + 2, bh + 2);
@@ -360,6 +483,31 @@ export class Renderer {
       ctx.beginPath(); ctx.arc(ix, iy, ir, -Math.PI / 2, -Math.PI / 2 + TAU * k); ctx.strokeStyle = c2; ctx.lineWidth = 2; ctx.stroke();
       ctx.fillStyle = c2; ctx.font = '700 9px system-ui'; ctx.textBaseline = 'middle'; ctx.fillText(ch, ix, iy + 0.5);
       ix += gap;
+    }
+  }
+
+  /** 炼化条：3 格，满格金色辉光；吞噬中显示倒计时 */
+  drawRefineBar(u, me, t, cx, y, state) {
+    const ctx = this.ctx, rs = Math.max(0, Math.min(3, u.rs || 0)), full = rs >= 3 - 1e-6;
+    const segW = 17, gap = 3, h = 5, x0 = cx - (segW * 3 + gap * 2) / 2;
+    if (full) { ctx.shadowColor = '#fbbf24'; ctx.shadowBlur = 10; }
+    for (let i = 0; i < 3; i++) {
+      const x = x0 + i * (segW + gap), k = Math.max(0, Math.min(1, rs - i));
+      ctx.fillStyle = 'rgba(2,6,23,0.85)'; ctx.fillRect(x - 1, y - 1, segW + 2, h + 2);
+      ctx.fillStyle = full ? `rgba(253,224,71,${0.85 + 0.15 * Math.sin(t * 0.012)})` : u.dt ? '#f472b6' : k >= 1 ? '#f59e0b' : 'rgba(245,158,11,0.55)';
+      if (k > 0) ctx.fillRect(x, y, segW * k, h);
+    }
+    ctx.shadowBlur = 0;
+    if (u.dt) {   // 吞噬倒计时（对手也能看到自己被吞与剩余时间）
+      const sk = HEROES.tuntian.skills[1];
+      const left = Math.max(0, Math.min(sk.maxHold - (u.dT || 0), Math.max(rs / sk.drain, sk.minHold - (u.dT || 0))));
+      const tg = state && state.u.find(x => x.id === u.dt), mine = tg && tg.id === me.unitId;
+      ctx.font = '800 12px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(2,6,23,0.9)';
+      const txt = (mine ? '你被吞噬 ' : '吞噬中 ') + left.toFixed(1) + 's';
+      ctx.strokeText(txt, cx, y - 26); ctx.fillStyle = mine ? '#fda4af' : '#f9a8d4'; ctx.fillText(txt, cx, y - 26);
+      const p = this.ws(u.x, u.y), R = (u.r * 1.3 + 16) * this.cam.s;
+      ctx.beginPath(); ctx.arc(p.x, p.y, R, -Math.PI / 2, -Math.PI / 2 + TAU * Math.min(1, left / sk.maxHold)); ctx.strokeStyle = 'rgba(244,114,182,0.9)'; ctx.lineWidth = 3; ctx.stroke();
     }
   }
 
@@ -398,6 +546,10 @@ export class Renderer {
         const hx = p1.x + f.ax * L, hy = p1.y + f.ay * L, nx = -f.ay, ny = f.ax;
         ctx.beginPath(); ctx.moveTo(hx + f.ax * 12, hy + f.ay * 12); ctx.lineTo(hx + nx * 8, hy + ny * 8); ctx.lineTo(hx - nx * 8, hy - ny * 8); ctx.closePath(); ctx.fillStyle = hexA('#fde68a', a); ctx.fill();
         ctx.beginPath(); ctx.arc(p1.x, p1.y, (30 + 34 * easeOut(k)) * s, 0, TAU); ctx.strokeStyle = hexA('#fbbf24', a); ctx.lineWidth = 3; ctx.stroke();
+      } else if (f.type === 'spitArc') {   // 吐出抛物线
+        const p0 = this.ws(f.x0, f.y0), p1 = this.ws(f.x1, f.y1);
+        ctx.setLineDash([7, 6]); ctx.strokeStyle = hexA('#f472b6', 0.8 * (1 - k)); ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.quadraticCurveTo((p0.x + p1.x) / 2, (p0.y + p1.y) / 2 - 120 * s, p1.x, p1.y); ctx.stroke(); ctx.setLineDash([]);
       } else if (f.type === 'flash') {
         ctx.beginPath(); ctx.arc(p.x, p.y, f.r * s, 0, TAU); ctx.fillStyle = hexA(f.col, 0.35 * (1 - k)); ctx.fill();
       }
@@ -431,7 +583,7 @@ export class Renderer {
       ctx.strokeStyle = 'rgba(34,197,94,0.9)'; ctx.beginPath(); ctx.arc(p.x, p.y, u.r * s, 0, TAU); ctx.stroke();
       ctx.strokeStyle = 'rgba(34,197,94,0.35)'; ctx.setLineDash([3, 3]);
       ctx.beginPath(); ctx.arc(p.x, p.y, hero.basic.range * s, 0, TAU); ctx.stroke();
-      ctx.beginPath(); ctx.arc(p.x, p.y, hero.skills[1].counterRadius * s, 0, TAU); ctx.stroke();
+      if (hero.skills[1].counterRadius) { ctx.beginPath(); ctx.arc(p.x, p.y, hero.skills[1].counterRadius * s, 0, TAU); ctx.stroke(); }
       ctx.setLineDash([]);
       ctx.fillStyle = 'rgba(34,197,94,0.9)'; ctx.font = '10px monospace'; ctx.textAlign = 'left';
       ctx.fillText(`(${Math.round(u.x)},${Math.round(u.y)}) v${u.ms}`, p.x + u.r * s + 4, p.y + 14);

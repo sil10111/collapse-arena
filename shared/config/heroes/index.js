@@ -1,4 +1,5 @@
 import { DUANFENG } from './duanfeng.js';
-export const HEROES = { [DUANFENG.id]: DUANFENG };
-export const HERO_LIST = [DUANFENG];
+import { TUNTIAN } from './tuntian.js';
+export const HEROES = { [DUANFENG.id]: DUANFENG, [TUNTIAN.id]: TUNTIAN };
+export const HERO_LIST = [DUANFENG, TUNTIAN];
 export const DEFAULT_HERO = DUANFENG.id;

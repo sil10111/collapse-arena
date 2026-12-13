@@ -162,7 +162,7 @@ function handle(client, msg) {
       const w = client.room?.world;
       if (!w) return;
       const num = v => (Number.isFinite(+v) ? Math.max(-1e3, Math.min(1e3, +v)) : 0);
-      const acts = Array.isArray(msg.acts) ? msg.acts.slice(0, 4).map(a => ({ slot: String(a.slot), ax: num(a.ax), ay: num(a.ay), seq: a.seq | 0 })) : [];
+      const acts = Array.isArray(msg.acts) ? msg.acts.slice(0, 6).map(a => ({ slot: String(a.slot), ax: num(a.ax), ay: num(a.ay), seq: a.seq | 0, ph: ['down', 'up', 'cancel'].includes(a.ph) ? a.ph : undefined })) : [];
       setInput(w, client.slot, { mx: num(msg.mx), my: num(msg.my), ax: num(msg.ax), ay: num(msg.ay), acts });
       break;
     }

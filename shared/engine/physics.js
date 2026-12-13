@@ -55,7 +55,7 @@ export const easeOut = s => 1 - (1 - s) * (1 - s);
 /** 位移仲裁：强制位移（击退/牵引） > 技能突进 > 普通移动，每个单位每帧只取一种 */
 export function arbiter(w) {
   for (const u of w.units) {
-    if (u.dead) continue;
+    if (u.dead || u.devouredById || u.spitFlight) continue;     // 体内 / 飞行中的位置由吞天机制驱动
     if (u.forced) { moveForced(w, u); continue; }
     if (u.dash) { moveDash(w, u); continue; }
     moveNormal(w, u);
@@ -127,7 +127,7 @@ export function separateUnits(w) {
   for (let i = 0; i < us.length; i++) {
     for (let j = i + 1; j < us.length; j++) {
       const a = us[i], b = us[j];
-      if (a.dead || b.dead) continue;
+      if (a.dead || b.dead || a.devouredById || b.devouredById || a.spitFlight || b.spitFlight) continue;
       const dx = b.x - a.x, dy = b.y - a.y;
       const d = Math.hypot(dx, dy);
       const min = a.radius + b.radius;

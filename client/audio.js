@@ -18,8 +18,8 @@ const MEL = [
   [[0, 67, 3], [3, 72, 3], [6, 76, 2], [8, 79, 3], [11, 76, 2], [13, 74, 3]],
   [[0, 74, 3], [3, 71, 3], [6, 67, 2], [8, 69, 2], [10, 71, 2], [12, 74, 4]],
 ];
-const DUCK = { hit: 0.78, wallSlam: 0.5, clang: 0.6, counterSlash: 0.6, wave: 0.65, dash: 0.75, burst: 0.65, flash: 0.65, frenzy: 0.55, weaken: 0.55, cleanse: 0.6, sprint: 0.7, swing: 0.85, death: 0.5, win: 0.6, lose: 0.6, fight: 0.6 };
-const MIN_GAP = { hit: 0.05, zone: 0.4, click: 0.03, stack: 0.05, immune: 0.15, shield: 0.1 };
+const DUCK = { hit: 0.78, wallSlam: 0.5, clang: 0.6, counterSlash: 0.6, wave: 0.65, dash: 0.75, burst: 0.65, flash: 0.65, frenzy: 0.55, weaken: 0.55, cleanse: 0.6, sprint: 0.7, swing: 0.85, roar: 0.5, gulp: 0.6, spitLand: 0.6, flame: 0.75, death: 0.5, win: 0.6, lose: 0.6, fight: 0.6 };
+const MIN_GAP = { hit: 0.05, zone: 0.4, click: 0.03, stack: 0.05, immune: 0.15, shield: 0.1, digest: 0.2, burn: 0.3, ttCharge: 0.2, flame: 0.2, refine: 0.3 };
 
 export class AudioEngine {
   constructor() {
@@ -254,6 +254,36 @@ export class AudioEngine {
     this.tone({ f: 500, f2: 900, dur: 0.14, vol: 0.12, type: 'triangle' }); this.tone({ f: 640, f2: 1100, dur: 0.14, vol: 0.1, type: 'triangle', at: 0.08 });
     this.tone({ f: 140, f2: 360, dur: 0.4, vol: 0.2 });
   }
+  // —— 吞天之兽 ——
+  s_ttCharge() {   // 蓄力低鸣（逐渐升高）
+    this.tone({ f: 55, f2: 110, dur: 1.0, vol: 0.34, type: 'sawtooth', lp: 420, att: 0.12 });
+    this.tone({ f: 110, f2: 220, dur: 1.0, vol: 0.08, type: 'triangle', att: 0.2, det: 9 });
+    this.noise({ type: 'lowpass', f: 200, f2: 600, dur: 0.9, vol: 0.12, att: 0.2 });
+  }
+  s_roar(k = 0.5) {   // 震岳咆哮：低频咆哮 + 冲击
+    const v = 0.6 + 0.4 * (+k || 0);
+    this.thump(0.9 * v, 90, 28, 0.55);
+    this.tone({ f: 70, f2: 45, dur: 0.75, vol: 0.4 * v, type: 'sawtooth', lp: 520, att: 0.01 });
+    this.noise({ type: 'lowpass', f: 1400, f2: 120, q: 0.7, dur: 0.6, vol: 0.5 * v });
+    this.noise({ type: 'bandpass', f: 380, f2: 160, q: 2, dur: 0.5, vol: 0.2 * v, at: 0.04 });
+  }
+  s_tongue() { this.noise({ type: 'bandpass', f: 600, f2: 2600, q: 2.5, dur: 0.18, vol: 0.28 }); this.tone({ f: 300, f2: 900, dur: 0.14, vol: 0.12, type: 'triangle' }); }
+  s_tongueHit() { this.tone({ f: 180, f2: 90, dur: 0.16, vol: 0.3 }); this.noise({ type: 'lowpass', f: 900, f2: 300, dur: 0.12, vol: 0.25 }); }
+  s_gulp() {   // 吞噬：两段下滑的咕噜声
+    this.tone({ f: 260, f2: 70, dur: 0.28, vol: 0.45, att: 0.01 });
+    this.tone({ f: 200, f2: 60, dur: 0.3, vol: 0.35, at: 0.14, att: 0.01 });
+    this.noise({ type: 'lowpass', f: 700, f2: 150, dur: 0.35, vol: 0.3 });
+  }
+  s_digest() { this.tone({ f: 95, f2: 70, dur: 0.16, vol: 0.28, att: 0.02 }); this.noise({ type: 'lowpass', f: 380, dur: 0.12, vol: 0.12 }); }
+  s_spit() { this.noise({ type: 'bandpass', f: 400, f2: 1800, q: 1.4, dur: 0.22, vol: 0.32 }); this.tone({ f: 140, f2: 420, dur: 0.16, vol: 0.2, type: 'triangle' }); }
+  s_spitLand() { this.thump(0.8, 120, 36, 0.36); this.noise({ type: 'lowpass', f: 900, f2: 120, dur: 0.3, vol: 0.4 }); this.tone({ f: 2200, f2: 2100, dur: 0.6, vol: 0.05, at: 0.06 }); }
+  s_flame() {   // 炼狱吐息：持续呼啸 1.6 秒
+    this.noise({ type: 'bandpass', f: 500, f2: 1400, q: 0.6, dur: 1.65, vol: 0.34, att: 0.06 });
+    this.noise({ type: 'lowpass', f: 300, f2: 700, dur: 1.6, vol: 0.22, att: 0.08 });
+    this.tone({ f: 80, f2: 60, dur: 1.4, vol: 0.12, type: 'sawtooth', lp: 300, att: 0.1 });
+  }
+  s_burn() { this.noise({ type: 'highpass', f: 2600, dur: 0.05, vol: 0.12 }); this.noise({ type: 'bandpass', f: 1800, q: 3, dur: 0.04, vol: 0.08, at: 0.05 }); }
+  s_refine() { [784, 1175, 1568].forEach((f, i) => this.tone({ f, dur: 0.5, vol: 0.09, at: i * 0.06, type: 'triangle' })); this.bell(1568, [1, 1.5], 0.6, 0.05, 0.18); }
   s_heal() { this.tone({ f: 880, f2: 1320, dur: 0.12, vol: 0.05, type: 'triangle' }); }
   s_click() { this.tone({ f: 760, f2: 520, dur: 0.05, vol: 0.07 }); this.noise({ type: 'highpass', f: 4000, dur: 0.02, vol: 0.03 }); }
 

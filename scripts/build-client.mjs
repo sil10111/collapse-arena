@@ -11,7 +11,7 @@ fs.mkdirSync(OUT, { recursive: true });
 const d = new Date(Date.now() + 8 * 3600 * 1000); // 以 UTC+8 显示
 const now = new Date();
 const pad = n => String(n).padStart(2, '0');
-const label = `v1.2.1 · ${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}-${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}`;
+const label = `v1.3 · ${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}-${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}`;
 
 function copyDir(src, dst, transform) {
   fs.mkdirSync(dst, { recursive: true });

@@ -8,7 +8,7 @@ export const spellOf = u => SPELLS[u.spellId] || SPELLS.flash;
 const r2 = v => Math.round(v * 100) / 100;
 
 export function castSpell(w, u, ax, ay) {
-  if (u.dead) return false;
+  if (u.dead || u.devouredById || u.spitFlight) return false;        // 体内 / 吐出飞行中不能使用任何技能
   const sp = spellOf(u), f = u.flags;
   if (u.cds.sp > 1e-6 && !w.debug.infiniteCd) return false;
   if (f.stunned && sp.id !== 'cleanse') return false;               // 硬控中仅净化可用
@@ -66,9 +66,10 @@ function doFlash(w, u, sp, ax, ay) {
     for (const e of enemiesOf(w, u)) { if (e.flags.untargetable) continue; const d = Math.hypot(e.x - u.x, e.y - u.y); if (d < bd) { bd = d; best = e; } }
     if (best) aim = norm(best.x - u.x, best.y - u.y);
   }
-  const redirectable = c && (c.phase === 'windup' || c.kind === 'counterStance');
+  const redirectable = c && (c.phase === 'windup' || c.kind === 'counterStance' || c.kind === 'flameBreath');
   if (redirectable) {
     c.ax = aim.x; c.ay = aim.y; c.redirected = true; u.facing = Math.atan2(aim.y, aim.x);
+    if (c.kind === 'flameBreath') u.aim = { x: aim.x, y: aim.y };
     emit(w, { e: 'redirect', u: u.id, slot: c.slot, ax: r2(aim.x), ay: r2(aim.y), x: Math.round(u.x), y: Math.round(u.y), x0: Math.round(x0), y0: Math.round(y0) });
   } else if (u.dash && u.dash.kind === 's1') {
     u.dash.dirX = aim.x; u.dash.dirY = aim.y; u.facing = Math.atan2(aim.y, aim.x);
