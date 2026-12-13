@@ -2,6 +2,7 @@
 import { DT, mulberry32, norm } from './core.js';
 import { HEROES } from '../config/heroes/index.js';
 import { setPrep, pickAugment } from './matchFlow.js';
+import { SPELL_LIST } from '../config/spells.js';
 
 export const AI_LEVELS = {
   easy:   { id: 'easy',   name: '入门', reaction: 0.45, aimErr: 0.30, blockChance: 0.25, dodgeChance: 0.20, aggression: 0.55 },
@@ -21,7 +22,7 @@ export function aiThink(ai, w) {
     ai.prepDelay -= DT;
     if (!p.ready && ai.prepDelay <= 0) {
       const h = HEROES[p.heroId];
-      setPrep(w, ai.slot, { passiveId: h.passives[Math.floor(ai.rng() * h.passives.length)].id, ready: true });
+      setPrep(w, ai.slot, { passiveId: h.passives[Math.floor(ai.rng() * h.passives.length)].id, spellId: SPELL_LIST[Math.floor(ai.rng() * SPELL_LIST.length)].id, ready: true });
     }
     return out;
   }
@@ -71,6 +72,19 @@ export function aiThink(ai, w) {
     if (d <= 150 && ready('basic')) act('basic', ax, ay);
     else if (d > 170 && d < 330 && ready('s1') && rng() < lv.aggression) act('s1', ax, ay);
     else if (d < 470 && ready('s3') && (enCC || rng() < 0.4 * lv.aggression)) act('s3', ax, ay);
+  }
+  // 小技能
+  if (me.cds.sp <= 0 && !me.flags.stunned || (me.cds.sp <= 0 && me.spellId === 'cleanse')) {
+    const sid = me.spellId, hpf = me.hp / me.maxHp;
+    if (sid === 'flash') {
+      if (threat && rng() < lv.dodgeChance * 0.7) act('sp', -dir.y * ai.strafe, dir.x * ai.strafe);             // 侧闪躲避
+      else if (d > 480 && rng() < 0.5 * lv.aggression) act('sp', ax, ay);                                      // 闪现追击
+      else if (hpf < 0.3 && d < 200 && rng() < 0.5) act('sp', -dir.x, -dir.y);                                  // 残血拉开
+      else if (me.cast && me.cast.phase === 'windup' && me.cast.slot === 's3' && d > 520 && rng() < 0.35 * lv.aggression) act('sp', ax, ay);  // 剑气闪
+    } else if (sid === 'frenzy') { if (d < 260 && rng() < 0.6 * lv.aggression) act('sp', 0, 0); }
+    else if (sid === 'weaken') { if (d < 330 && rng() < 0.6 * lv.aggression) act('sp', 0, 0); }
+    else if (sid === 'cleanse') { if ((me.flags.stunned || me.flags.slowPct > 0.2) && rng() < lv.blockChance) act('sp', 0, 0); }
+    else if (sid === 'sprint') { if ((d > 420 || (hpf < 0.35 && d < 260)) && rng() < 0.5) act('sp', 0, 0); }
   }
   out.mx = mx; out.my = my; out.ax = ax; out.ay = ay;
   ai.input = { mx, my, ax, ay, acts: [] };

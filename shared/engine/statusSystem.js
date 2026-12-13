@@ -3,13 +3,14 @@ import { emit, clamp } from './core.js';
 import { AUGMENT_BY_ID } from '../config/augments.js';
 import { HEROES } from '../config/heroes/index.js';
 import { MAPS } from '../config/maps.js';
+import { SPELLS } from '../config/spells.js';
 
 /** 控制优先级：P5 净化/不可选中 > P4 霸体 > P3 击退/击飞 > P2 眩晕/牵引 > P1 沉默/定身/缴械 > P0 减速/易伤/持续伤害 */
 export const PRIORITY = {
   untargetable: 5, cleanseGrace: 5, unstoppable: 4, knockback: 3, knockup: 3, stun: 2, pull: 2,
-  silence: 1, root: 1, disarm: 1, slow: 0, amp: 0, dot: 0, haste: 0, dmgReduce: 0, tenacity: 0, rune: 0,
+  silence: 1, root: 1, disarm: 1, slow: 0, amp: 0, dot: 0, haste: 0, frenzy: 0, weakenAura: 0, weakened: 0, sprint: 0, dmgReduce: 0, tenacity: 0, rune: 0,
 };
-export const NEGATIVE = new Set(['knockback', 'knockup', 'stun', 'pull', 'silence', 'root', 'disarm', 'slow', 'amp', 'dot']);
+export const NEGATIVE = new Set(['knockback', 'knockup', 'stun', 'pull', 'silence', 'root', 'disarm', 'slow', 'amp', 'dot', 'weakened']);
 export const HARD_CC = new Set(['knockback', 'knockup', 'stun', 'pull']);
 export const BLOCKED_BY_UNSTOPPABLE = new Set(['knockback', 'knockup', 'stun', 'pull', 'silence', 'root', 'disarm']);
 const TENACITY_TYPES = new Set(['stun', 'silence', 'root', 'disarm', 'slow']);
@@ -61,9 +62,11 @@ export function applyStatus(w, u, st) {
   if (!u || u.dead) return null;
   const type = st.type;
   const f = u.flags;
+  const quiet = !!st.quiet;
+  if (type === 'slow' && hasStatus(u, 'sprint')) return null;     // 疾跑：免疫减速
   if (NEGATIVE.has(type)) {
-    if (f.untargetable || hasStatus(u, 'cleanseGrace')) { emit(w, { e: 'immune', u: u.id, st: type }); return null; }
-    if (f.unstoppable && BLOCKED_BY_UNSTOPPABLE.has(type)) { emit(w, { e: 'immune', u: u.id, st: type }); return null; }
+    if (f.untargetable || hasStatus(u, 'cleanseGrace')) { if (!quiet) emit(w, { e: 'immune', u: u.id, st: type }); return null; }
+    if (f.unstoppable && BLOCKED_BY_UNSTOPPABLE.has(type)) { if (!quiet) emit(w, { e: 'immune', u: u.id, st: type }); return null; }
   }
   let dur = Math.max(0, Number.isFinite(st.dur) ? st.dur : 0);
   if (TENACITY_TYPES.has(type)) dur *= 1 - f.tenacity;
@@ -95,7 +98,7 @@ export function applyStatus(w, u, st) {
   }
   if (HARD_CC.has(type)) u.dash = null;
   recompute(w, u);
-  emit(w, { e: 'status', u: u.id, st: type, d: Math.round(dur * 100) / 100 });
+  if (!quiet) emit(w, { e: 'status', u: u.id, st: type, d: Math.round(dur * 100) / 100 });
   if (HARD_CC.has(type)) onHardCC(w, u);
   return s;
 }
@@ -150,7 +153,7 @@ export function updateStatuses(w, u, dt) {
 /** 从零重算派生能力标记（绝不使用引用计数 ++/--） */
 export function recompute(w, u) {
   let stunned = false, rooted = false, silenced = false, disarmed = false, airborne = false;
-  let unstoppable = false, untargetable = false;
+  let unstoppable = false, untargetable = false, sprint = false;
   let slowPct = 0, haste = 0, amp = 0, dmgReduce = 0;
   let tenacity = u.baseTenacity;
   for (const s of u.statuses) {
@@ -168,6 +171,9 @@ export function recompute(w, u) {
       case 'dmgReduce': dmgReduce = Math.max(dmgReduce, s.pct); break;
       case 'tenacity': tenacity += s.pct; break;
       case 'unstoppable': unstoppable = true; break;
+      case 'frenzy': haste += SPELLS.frenzy.speed; tenacity += SPELLS.frenzy.tenacity; break;
+      case 'weakenAura': dmgReduce = Math.max(dmgReduce, SPELLS.weaken.selfReduce); break;
+      case 'sprint': haste += SPELLS.sprint.speed; sprint = true; break;
       case 'untargetable': case 'cleanseGrace': if (s.type === 'untargetable') untargetable = true; break;
     }
   }
@@ -179,6 +185,7 @@ export function recompute(w, u) {
     const p = HEROES[u.heroId].passives.find(x => x.id === 'windMomentum');
     haste += u.windStacks * p.speedPerStack;
   }
+  if (sprint) slowPct = 0;
   tenacity = clamp(tenacity, 0, CC_RULES.maxTenacity);
   const dead = u.dead;
   const canMove = !dead && !stunned && !rooted;

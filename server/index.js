@@ -155,7 +155,7 @@ function handle(client, msg) {
       break;
     }
     case C2S.LEAVE: leaveAll(client); break;
-    case C2S.PREP: if (client.room?.world) setPrep(client.room.world, client.slot, { heroId: msg.heroId, passiveId: msg.passiveId, ready: msg.ready }); break;
+    case C2S.PREP: if (client.room?.world) setPrep(client.room.world, client.slot, { heroId: msg.heroId, passiveId: msg.passiveId, spellId: msg.spellId, ready: msg.ready }); break;
     case C2S.AUG_PICK: if (client.room?.world) pickAugment(client.room.world, client.slot, String(msg.id)); break;
     case C2S.AUG_REROLL: if (client.room?.world) rerollAugment(client.room.world, client.slot); break;
     case C2S.INPUT: {

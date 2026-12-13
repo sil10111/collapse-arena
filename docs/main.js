@@ -5,6 +5,8 @@ import { createAI, aiThink, AI_LEVELS } from './shared/engine/ai.js';
 import { resolveStatic } from './shared/engine/physics.js';
 import { HEROES, DEFAULT_HERO } from './shared/config/heroes/index.js';
 import { MAPS } from './shared/config/maps.js';
+import { SPELLS, SPELL_LIST, DEFAULT_SPELL } from './shared/config/spells.js';
+import { ICONS } from './icons.js';
 import { AUGMENT_BY_ID } from './shared/config/augments.js';
 import { C2S, S2C, RULES } from './shared/protocol.js';
 import { Net, resolveServerUrl } from './net.js';
@@ -50,7 +52,7 @@ class LocalSession {
   view() { return interp(this.prev, this.cur, this.acc / DT); }
   takeEvents() { const e = this.pending; this.pending = []; return e; }
   refresh() { this.cur = snapshot(this.w); this.prev = this.cur; }
-  prep(passiveId, ready) { setPrep(this.w, 0, { heroId: DEFAULT_HERO, passiveId, ready }); this.refresh(); }
+  prep(passiveId, ready, spellId) { setPrep(this.w, 0, { heroId: DEFAULT_HERO, passiveId, spellId, ready }); this.refresh(); }
   pick(id) { pickAugment(this.w, 0, id); this.refresh(); }
   reroll() { rerollAugment(this.w, 0); this.refresh(); }
   close() {}
@@ -105,7 +107,7 @@ class RemoteSession {
     return v;
   }
   takeEvents() { const e = this.pending; this.pending = []; return e; }
-  prep(passiveId, ready) { this.net.send({ type: C2S.PREP, heroId: DEFAULT_HERO, passiveId, ready }); }
+  prep(passiveId, ready, spellId) { this.net.send({ type: C2S.PREP, heroId: DEFAULT_HERO, passiveId, spellId, ready }); }
   pick(id) { this.net.send({ type: C2S.AUG_PICK, id }); }
   reroll() { this.net.send({ type: C2S.AUG_REROLL }); }
   close() { if (!this.closed) { this.closed = true; this.net.send({ type: C2S.LEAVE }); } }
@@ -120,7 +122,8 @@ window.__ca = app;
 const canvas = $('#cv');
 const rnd = new Renderer(canvas);
 const ctl = new Controls($('#controls'), canvas);
-ctl.setHero(HEROES[DEFAULT_HERO]);
+app.ctl = ctl;
+ctl.setLoadout(HEROES[DEFAULT_HERO], DEFAULT_SPELL);
 ctl.setEnabled(false);
 const net = new Net(resolveServerUrl());
 app.net = net;
@@ -186,7 +189,7 @@ $('#m-soon').addEventListener('click', () => toast('3v3 团队角斗场即将开
 
 function startSession(s) {
   if (app.session) app.session.close();
-  app.session = s; app.selPassive = null; app.uiKey = ''; app.hudKey = ''; app.log = []; app.lastView = null;
+  app.session = s; app.selPassive = null; app.selSpell = null; app.uiKey = ''; app.hudKey = ''; app.log = []; app.lastView = null;
   rnd.fx = []; rnd.nums = []; rnd.trails.clear();
   document.body.classList.add('in-game');
   $('#lobby').classList.add('hidden');
@@ -240,6 +243,9 @@ function sfxFor(e, v, s) {
     case 'swing': audio.sfx('swing', e.cb, mineId(e.u)); break;
     case 'cast': if (e.slot === 's2') audio.sfx('stance', 0, mineId(e.u)); else if (e.slot === 's3') audio.sfx('charge', 0, mineId(e.u)); break;
     case 'dash': audio.sfx('dash', 0, mineId(e.u)); break;
+    case 'spell': audio.sfx(e.id, 0, mineId(e.u)); break;
+    case 'redirect': audio.sfx('redirect', 0, mineId(e.u)); break;
+    case 'heal': if (mineId(e.u)) audio.sfx('heal', 0, true); break;
     case 'refund': audio.sfx('pierce', 0, mineId(e.u)); break;
     case 'wave': audio.sfx('wave', 0, mineId(e.u)); break;
     case 'slash': if (e.k === 'counter') audio.sfx('counterSlash', 0, mineId(e.u)); else audio.sfx('stanceMiss', 0, mineId(e.u)); break;
@@ -302,6 +308,29 @@ function handleEvents(v, evs) {
       case 'windBurst': { const t = pos(e.t); if (t) { rnd.addFx({ type: 'ring', x: t.x, y: t.y, r0: 10, r1: 80, col: '#2dd4bf', lw: 4, dur: 380 }); } break; }
       case 'stillWater': { const u = pos(e.u); if (u) rnd.addFx({ type: 'ring', x: u.x, y: u.y, r0: 46, r1: 26, col: '#e2e8f0', lw: 3, dur: 360 }); if (u && u.s === s.mySlot) rnd.addNum({ x: u.x, y: u.y, text: '止水', col: '#e2e8f0', size: 13, dur: 800, dx: 0, dy: -10 }); break; }
       case 'shield': break;
+      case 'flash': {
+        rnd.addFx({ type: 'trail', x0: e.x0, y0: e.y0, x1: e.x1, y1: e.y1, col: '#fbbf24', dur: 420 });
+        rnd.addFx({ type: 'ring', x: e.x0, y: e.y0, r0: 10, r1: 60, col: '#fbbf24', lw: 3, dur: 300 });
+        rnd.addFx({ type: 'ring', x: e.x1, y: e.y1, r0: 56, r1: 14, col: '#fde68a', lw: 3, dur: 300 });
+        rnd.shake = Math.max(rnd.shake, 2); break;
+      }
+      case 'redirect': {
+        rnd.addFx({ type: 'redirect', x0: e.x0, y0: e.y0, x: e.x, y: e.y, ax: e.ax, ay: e.ay, dur: 600 });
+        const u = pos(e.u); if (u && u.s === s.mySlot) rnd.addNum({ x: e.x, y: e.y, text: '改向!', col: '#fde68a', size: 14, dur: 700, dx: 0, dy: -26 });
+        break;
+      }
+      case 'spell': {
+        const sp = SPELLS[e.id]; if (!sp) break;
+        const u = pos(e.u); if (!u) break;
+        if (e.id === 'frenzy') { rnd.addFx({ type: 'ring', x: u.x, y: u.y, r0: 20, r1: 120, col: '#f97316', lw: 5, dur: 450 }); rnd.addFx({ type: 'flash', x: u.x, y: u.y, r: 80, col: '#ef4444', dur: 300 }); rnd.shake = Math.max(rnd.shake, 5); }
+        else if (e.id === 'weaken') { rnd.addFx({ type: 'ring', x: u.x, y: u.y, r0: 20, r1: 350, col: '#a78bfa', lw: 5, dur: 650 }); }
+        else if (e.id === 'cleanse') { rnd.addFx({ type: 'ring', x: u.x, y: u.y, r0: 10, r1: 130, col: '#67e8f9', lw: 4, dur: 500 }); rnd.addFx({ type: 'ring', x: u.x, y: u.y, r0: 6, r1: 90, col: '#f8fafc', lw: 3, dur: 380 }); rnd.addFx({ type: 'flash', x: u.x, y: u.y, r: 70, col: '#67e8f9', dur: 260 }); }
+        else if (e.id === 'sprint') { rnd.addFx({ type: 'ring', x: u.x, y: u.y, r0: 14, r1: 80, col: '#2dd4bf', lw: 3, dur: 360 }); }
+        if (e.id !== 'flash') rnd.addNum({ x: u.x, y: u.y, text: sp.name, col: sp.color, size: 15, dur: 800, dx: 0, dy: -22 });
+        if (s.mode === 'ai') pushLog(`${unitName(v, e.u)} 释放 ${sp.name}`);
+        break;
+      }
+      case 'heal': { const u = pos(e.u); if (u) rnd.addNum({ x: u.x, y: u.y, text: '+' + e.a, col: '#4ade80', size: 14, dur: 700, dx: -16, dy: -10 }); break; }
       case 'dash': { const u = pos(e.u); if (u) rnd.addFx({ type: 'ring', x: u.x, y: u.y, r0: 12, r1: 40, col: teamCol(u), lw: 2, dur: 240 }); break; }
       case 'refund': { const u = pos(e.u); if (u && u.s === s.mySlot) rnd.addNum({ x: u.x, y: u.y, text: '冷却返还', col: '#5eead4', size: 12, dur: 700, dx: 0, dy: -20 }); break; }
       case 'immune': { const u = pos(e.u); if (u && e.st !== 'slow') rnd.addNum({ x: u.x, y: u.y, text: '免疫', col: '#fde68a', size: 13, dur: 700, dx: 14, dy: -6 }); if (s.mode === 'ai') pushLog(`${unitName(v, e.u)} 免疫 ${STATUS_NAME[e.st] || e.st}`); break; }
@@ -353,7 +382,7 @@ function updateOverlay(v) {
   const s = app.session, me = v.pl[s.mySlot], opp = v.pl.find(p => p.tm !== s.myTeam);
   const ov = $('#overlay');
   let key = v.ph;
-  if (v.ph === 'prep') key += '|' + (app.selPassive || me.pa) + '|' + me.rd + '|' + (opp && opp.rd) + '|' + Math.ceil(v.pt);
+  if (v.ph === 'prep') key += '|' + (app.selPassive || me.pa) + '|' + (app.selSpell || me.sp) + '|' + me.rd + '|' + (opp && opp.rd) + '|' + Math.ceil(v.pt);
   else if (v.ph === 'augment') key += '|' + me.of.join(',') + '|' + me.pk + '|' + me.rr + '|' + Math.ceil(v.pt) + '|' + (opp && opp.pk);
   else if (v.ph === 'matchEnd') key += '|' + v.win;
   else key = 'none';
@@ -361,7 +390,7 @@ function updateOverlay(v) {
   app.uiKey = key;
   const hero = HEROES[me.h || DEFAULT_HERO];
   if (v.ph === 'prep') {
-    const sel = app.selPassive || me.pa;
+    const sel = app.selPassive || me.pa, selSp = app.selSpell || me.sp || DEFAULT_SPELL, spInfo = SPELLS[selSp];
     ov.className = 'show';
     ov.innerHTML = `<div class="panel prep">
       <div class="panel-h"><b>准备阶段</b><span class="pill">${Math.ceil(v.pt)}s</span></div>
@@ -377,6 +406,11 @@ function updateOverlay(v) {
           <div class="sub">选择被动（二选一）</div>
           ${hero.passives.map(p => `<button class="pcard ${sel === p.id ? 'sel' : ''}" data-act="passive" data-id="${p.id}" ${me.rd ? 'disabled' : ''}><b>${p.name}</b><i>${p.tag}</i><span>${p.desc}</span></button>`).join('')}
         </div>
+      </div>
+      <div class="spells">
+        <div class="sub">小技能（开局前选择 1 个，战斗中点击右下按钮释放）</div>
+        <div class="spell-row">${SPELL_LIST.map(sp => `<button class="spcard ${selSp === sp.id ? 'sel' : ''}" style="--c:${sp.color}" data-act="spell" data-id="${sp.id}" ${me.rd ? 'disabled' : ''} type="button">${ICONS[sp.id]}<span class="sp-t"><b>${sp.name}</b><small>${sp.brief}</small></span></button>`).join('')}</div>
+        <div class="spell-desc">${spInfo.desc} 冷却 ${spInfo.cd} 秒。</div>
       </div>
       <div class="panel-f"><span class="muted">对手：${opp ? (opp.rd ? '已准备' : '选择中…') : '-'}</span>
         <button class="btn primary" data-act="ready" ${me.rd || !sel ? 'disabled' : ''}>${me.rd ? '已准备，等待对手…' : sel ? '准备就绪' : '请先选择被动'}</button></div>
@@ -408,8 +442,10 @@ $('#overlay').addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
   const s = app.session; if (!s) return;
   const act = b.dataset.act;
-  if (act === 'passive') { app.selPassive = b.dataset.id; s.prep(app.selPassive, false); app.uiKey = ''; }
-  else if (act === 'ready') { s.prep(app.selPassive, true); app.uiKey = ''; }
+  const curSp = () => app.selSpell || (app.lastView && app.lastView.pl[s.mySlot].sp) || DEFAULT_SPELL;
+  if (act === 'passive') { app.selPassive = b.dataset.id; s.prep(app.selPassive, false, curSp()); app.uiKey = ''; }
+  else if (act === 'spell') { app.selSpell = b.dataset.id; s.prep(app.selPassive, false, app.selSpell); app.uiKey = ''; }
+  else if (act === 'ready') { s.prep(app.selPassive, true, curSp()); app.uiKey = ''; }
   else if (act === 'aug') { s.pick(b.dataset.id); app.uiKey = ''; }
   else if (act === 'reroll') { s.reroll(); app.uiKey = ''; }
   else if (act === 'again') startSession(new LocalSession(s.level));
@@ -435,6 +471,8 @@ function frame(now) {
       if (playing !== ctl.enabled) ctl.setEnabled(playing);
       rnd.draw({ state: v, me: { unitId: meU ? meU.id : -1, team: s.myTeam }, t: now, aim: ctl.aim && ctl.aim.dragging ? ctl.aim : null, debug: app.debug.hitbox });
       if (rnd.heroScreen) ctl.heroScreen = rnd.heroScreen;
+      const mySp = (v.pl[s.mySlot] && v.pl[s.mySlot].sp) || DEFAULT_SPELL;
+      if (mySp !== ctl.spellId && !ctl.aim) ctl.setLoadout(HEROES[DEFAULT_HERO], mySp);
       ctl.setCooldowns(meU, HEROES[DEFAULT_HERO]);
       audio.setBgm(v.ph === 'round' ? (v.rt >= 55 ? 'tension' : 'battle') : 'calm');
       updateHUD(v);
@@ -450,6 +488,7 @@ document.addEventListener('gesturestart', e => e.preventDefault());
 function syncMute() {
   for (const b of document.querySelectorAll('.mute-btn')) {
     b.classList.toggle('off', audio.muted);
+    b.classList.toggle('locked', !audio.muted && !(audio.ctx && audio.ctx.state === 'running'));
     b.setAttribute('aria-label', audio.muted ? '开启声音' : '静音');
     b.title = audio.muted ? '开启声音' : '静音';
     b.setAttribute('aria-pressed', audio.muted ? 'true' : 'false');

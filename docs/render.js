@@ -10,7 +10,7 @@ const C = {
 const STATUS_ICON = {
   stun: ['晕', '#facc15'], knockup: ['飞', '#facc15'], knockback: ['退', '#facc15'], pull: ['拉', '#facc15'],
   silence: ['默', '#a78bfa'], root: ['定', '#a78bfa'], disarm: ['械', '#a78bfa'], slow: ['缓', '#60a5fa'],
-  amp: ['破', '#ef4444'], dot: ['灼', '#f97316'], unstoppable: ['霸', '#fbbf24'], rune: ['锋', '#fb923c'],
+  amp: ['破', '#ef4444'], frenzy: ['狂', '#f97316'], weakened: ['弱', '#a78bfa'], sprint: ['疾', '#2dd4bf'], dot: ['灼', '#f97316'], unstoppable: ['霸', '#fbbf24'], rune: ['锋', '#fb923c'],
   haste: ['疾', '#34d399'], tenacity: ['韧', '#94a3b8'], dmgReduce: null, cleanseGrace: ['净', '#e2e8f0'], untargetable: ['隐', '#e2e8f0'],
 };
 const TAU = Math.PI * 2;
@@ -62,7 +62,7 @@ export class Renderer {
       this.shake *= 0.82;
     } else this.shake = 0;
     this.drawArena(state, t, false);
-    for (const u of state.u) if (!u.dead) this.drawTelegraph(u, me, t);
+    for (const u of state.u) if (!u.dead) { this.drawTelegraph(u, me, t); this.drawAura(u, me, t); }
     if (aim && myU && !myU.dead) this.drawAimPreview(myU, aim);
     for (const p of state.pr) this.drawProjectile(p, me);
     this.drawTrails(state, t);
@@ -173,6 +173,16 @@ export class Renderer {
       ctx.strokeStyle = C.gold; ctx.lineWidth = 3; ctx.stroke();
     }
   }
+  /** 弱化光环：半径 350 的紫色衰减圈 */
+  drawAura(u, me, t) {
+    if (!u.st.some(x => x[0] === 'weakenAura')) return;
+    const ctx = this.ctx, s = this.cam.s, p = this.ws(u.x, u.y), R = 350 * s, col = '#a78bfa';
+    const g = ctx.createRadialGradient(p.x, p.y, R * 0.2, p.x, p.y, R);
+    g.addColorStop(0, 'rgba(167,139,250,0.02)'); g.addColorStop(1, 'rgba(167,139,250,0.16)');
+    ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, TAU); ctx.fillStyle = g; ctx.fill();
+    ctx.setLineDash([12 * s, 9 * s]); ctx.lineDashOffset = t * 0.02; ctx.lineWidth = 2.5; ctx.strokeStyle = hexA(col, 0.85); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.arc(p.x, p.y, R * (0.55 + 0.45 * ((t % 1200) / 1200)), 0, TAU); ctx.strokeStyle = hexA(col, 0.25 * (1 - (t % 1200) / 1200)); ctx.lineWidth = 2; ctx.stroke();
+  }
   lineRect(p, ang, len, wid, col, prog) {
     const ctx = this.ctx;
     ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(ang);
@@ -193,6 +203,21 @@ export class Renderer {
   drawAimPreview(u, aim) {
     const hero = HEROES[u.h], s = this.cam.s, p = this.ws(u.x, u.y);
     const ang = Math.atan2(aim.dy, aim.dx);
+    if (aim.slot === 'sp') {
+      if (u.sp !== 'flash') return;
+      const map = MAPS.shatterRing, R = 250, ok = (x, y) => Math.hypot(x, y) <= map.radius - u.r - 0.5 && map.pillars.every(q => Math.hypot(x - q.x, y - q.y) >= q.r + u.r + 0.5);
+      let d = R; while (d >= 40 && !ok(u.x + aim.dx * d, u.y + aim.dy * d)) d -= 6;
+      const ctx = this.ctx, col = aim.cancel ? '#94a3b8' : '#fbbf24';
+      ctx.save(); ctx.setLineDash([8, 6]); ctx.strokeStyle = hexA(col, 0.4); ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(p.x, p.y, R * s, 0, TAU); ctx.stroke(); ctx.setLineDash([]); ctx.restore();
+      if (d >= 40) {
+        const q = this.ws(u.x + aim.dx * d, u.y + aim.dy * d);
+        ctx.strokeStyle = hexA(col, 0.9); ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
+        ctx.beginPath(); ctx.arc(q.x, q.y, u.r * s, 0, TAU); ctx.fillStyle = hexA(col, 0.2); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.arc(q.x, q.y, 4, 0, TAU); ctx.fillStyle = col; ctx.fill();
+      }
+      return;
+    }
     const col = aim.cancel ? '#94a3b8' : C.white;
     if (aim.slot === 'basic') { this.cone(p, ang, hero.basic.range * s, hero.basic.coneDeg, col, 0.10, 0.6); return; }
     const sk = hero.skills.find(x => x.slot === aim.slot);
@@ -224,13 +249,16 @@ export class Renderer {
     for (const u of state.u) {
       let tr = this.trails.get(u.id);
       if (!tr) { tr = []; this.trails.set(u.id, tr); }
+      const spr = u.st.some(x => x[0] === 'sprint');
+      const lastT = tr[tr.length - 1];
       if (u.mv && !u.dead) tr.push({ x: u.x, y: u.y, t, k: u.mv });
+      else if (spr && !u.dead && (!lastT || Math.hypot(lastT.x - u.x, lastT.y - u.y) > 10)) tr.push({ x: u.x, y: u.y, t, k: 'sprint' });
       while (tr.length && t - tr[0].t > 260) tr.shift();
       for (const g of tr) {
         const a = 1 - (t - g.t) / 260;
         const q = this.ws(g.x, g.y);
         ctx.beginPath(); ctx.arc(q.x, q.y, u.r * s * (0.7 + 0.3 * a), 0, TAU);
-        ctx.fillStyle = g.k === 'forced' ? `rgba(250,204,21,${0.22 * a})` : hexA(u.tm === this.myTeam ? C.ally : C.enemy, 0.22 * a);
+        ctx.fillStyle = g.k === 'forced' ? `rgba(250,204,21,${0.22 * a})` : g.k === 'sprint' ? `rgba(45,212,191,${0.3 * a})` : hexA(u.tm === this.myTeam ? C.ally : C.enemy, 0.22 * a);
         ctx.fill();
       }
     }
@@ -256,6 +284,14 @@ export class Renderer {
       ctx.beginPath(); ctx.arc(p.x, y, r + 9 * s, 0, TAU); ctx.fillStyle = `rgba(251,191,36,${0.12 * pulse})`; ctx.fill();
       ctx.lineWidth = 2.5; ctx.strokeStyle = `rgba(251,191,36,${0.9 * pulse})`; ctx.stroke();
     }
+    if (st.frenzy) {   // 狂暴：深红-琥珀火焰光环
+      const fl = 0.7 + 0.3 * Math.sin(t * 0.03);
+      const g = ctx.createRadialGradient(p.x, y, r * 0.6, p.x, y, r + 18 * s); g.addColorStop(0, 'rgba(249,115,22,0.0)'); g.addColorStop(1, `rgba(239,68,68,${0.32 * fl})`);
+      ctx.beginPath(); ctx.arc(p.x, y, r + 18 * s, 0, TAU); ctx.fillStyle = g; ctx.fill();
+      ctx.strokeStyle = `rgba(251,146,60,${0.9 * fl})`; ctx.lineWidth = 2.5;
+      for (let i = 0; i < 8; i++) { const a = i * TAU / 8 + t * 0.003, r0 = r + 4 * s, r1 = r + (10 + 7 * Math.sin(t * 0.02 + i * 2)) * s; ctx.beginPath(); ctx.moveTo(p.x + Math.cos(a) * r0, y + Math.sin(a) * r0); ctx.lineTo(p.x + Math.cos(a) * r1, y + Math.sin(a) * r1); ctx.stroke(); }
+    }
+    if (st.weakened) { ctx.beginPath(); ctx.arc(p.x, y, r + 6 * s, 0, TAU); ctx.strokeStyle = 'rgba(167,139,250,0.9)'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.lineDashOffset = -t * 0.02; ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = 'rgba(167,139,250,0.14)'; ctx.fill(); }
     if (st.rune) { ctx.beginPath(); ctx.arc(p.x, y, r + 5 * s, 0, TAU); ctx.strokeStyle = 'rgba(251,146,60,0.75)'; ctx.lineWidth = 2; ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]); }
     if (st.slow) { ctx.beginPath(); ctx.arc(p.x, y, r + 4 * s, 0, TAU); ctx.strokeStyle = 'rgba(96,165,250,0.85)'; ctx.lineWidth = 2; ctx.setLineDash([2, 5]); ctx.lineDashOffset = t * 0.01; ctx.stroke(); ctx.setLineDash([]); }
     if (st.amp) { // 破甲：红色裂纹环
@@ -348,6 +384,20 @@ export class Renderer {
           const a = f.seed + i * TAU / 6, r0 = 6 + 26 * k, r1 = r0 + 10 * (1 - k);
           ctx.beginPath(); ctx.moveTo(p.x + Math.cos(a) * r0 * s, p.y + Math.sin(a) * r0 * s); ctx.lineTo(p.x + Math.cos(a) * r1 * s, p.y + Math.sin(a) * r1 * s); ctx.stroke();
         }
+      } else if (f.type === 'trail') {   // 闪现残影 + 金色冲刺条
+        const p0 = this.ws(f.x0, f.y0), p1 = this.ws(f.x1, f.y1);
+        ctx.strokeStyle = hexA(f.col, 0.55 * (1 - k)); ctx.lineWidth = 10 * s * (1 - k * 0.5); ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+        for (let i = 0; i <= 5; i++) { const q = { x: p0.x + (p1.x - p0.x) * i / 5, y: p0.y + (p1.y - p0.y) * i / 5 }; ctx.beginPath(); ctx.arc(q.x, q.y, 24 * s, 0, TAU); ctx.fillStyle = hexA(f.col, 0.2 * (1 - k) * (0.3 + i / 5)); ctx.fill(); ctx.strokeStyle = hexA(f.col, 0.6 * (1 - k) * (0.3 + i / 5)); ctx.lineWidth = 1.5; ctx.stroke(); }
+      } else if (f.type === 'redirect') {   // 技能改向指示：旧位置 -> 新位置 + 新朝向射线
+        const p0 = this.ws(f.x0, f.y0), p1 = this.ws(f.x, f.y), a = 1 - k;
+        ctx.setLineDash([8, 6]); ctx.strokeStyle = hexA('#fbbf24', 0.9 * a); ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke(); ctx.setLineDash([]);
+        const L = (60 + 260 * easeOut(Math.min(1, k * 2.5))) * s;
+        ctx.strokeStyle = hexA('#fde68a', a); ctx.lineWidth = 4; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(p1.x + f.ax * 34 * s, p1.y + f.ay * 34 * s); ctx.lineTo(p1.x + f.ax * L, p1.y + f.ay * L); ctx.stroke();
+        const hx = p1.x + f.ax * L, hy = p1.y + f.ay * L, nx = -f.ay, ny = f.ax;
+        ctx.beginPath(); ctx.moveTo(hx + f.ax * 12, hy + f.ay * 12); ctx.lineTo(hx + nx * 8, hy + ny * 8); ctx.lineTo(hx - nx * 8, hy - ny * 8); ctx.closePath(); ctx.fillStyle = hexA('#fde68a', a); ctx.fill();
+        ctx.beginPath(); ctx.arc(p1.x, p1.y, (30 + 34 * easeOut(k)) * s, 0, TAU); ctx.strokeStyle = hexA('#fbbf24', a); ctx.lineWidth = 3; ctx.stroke();
       } else if (f.type === 'flash') {
         ctx.beginPath(); ctx.arc(p.x, p.y, f.r * s, 0, TAU); ctx.fillStyle = hexA(f.col, 0.35 * (1 - k)); ctx.fill();
       }

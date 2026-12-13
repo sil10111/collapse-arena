@@ -1,6 +1,7 @@
 // 对局流程：准备阶段 -> 倒计时 -> 回合（缩圈/符文/判定） -> 结算 -> 强化选择 -> ... -> BO3 结束
 import { DT, TICK_RATE, emit } from './core.js';
 import { HEROES, DEFAULT_HERO } from '../config/heroes/index.js';
+import { SPELLS, DEFAULT_SPELL } from '../config/spells.js';
 import { AUGMENTS } from '../config/augments.js';
 import { RULES } from '../protocol.js';
 import { applyStatus, recompute } from './statusSystem.js';
@@ -23,7 +24,7 @@ export function initMatch(w, opts = {}) {
   const defs = opts.players || [{}, {}];
   w.players = defs.map((d, i) => ({
     slot: i, teamId: d.teamId ?? (i % 2), name: d.name || ('玩家' + (i + 1)), isAI: !!d.isAI,
-    heroId: d.heroId || DEFAULT_HERO, passiveId: d.passiveId || null, ready: false,
+    heroId: d.heroId || DEFAULT_HERO, passiveId: d.passiveId || null, spellId: SPELLS[d.spellId] ? d.spellId : DEFAULT_SPELL, ready: false,
     augments: [], offer: [], rerolls: 0, picked: false, lastSeq: 0,
   }));
   w.inputs = w.players.map(() => null);
@@ -34,12 +35,13 @@ export function initMatch(w, opts = {}) {
   };
 }
 
-export function setPrep(w, slot, { heroId, passiveId, ready } = {}) {
+export function setPrep(w, slot, { heroId, passiveId, spellId, ready } = {}) {
   const p = w.players[slot];
   if (!p || w.match.phase !== 'prep') return false;
   if (heroId && HEROES[heroId]) p.heroId = heroId;
   const h = HEROES[p.heroId];
   if (passiveId && h.passives.some(x => x.id === passiveId)) p.passiveId = passiveId;
+  if (spellId && SPELLS[spellId]) p.spellId = spellId;
   if (ready !== undefined) p.ready = !!ready && !!p.passiveId;
   return true;
 }
@@ -49,10 +51,10 @@ export function createUnit(w, p, spawn) {
   const fort = p.augments.includes('fortitude') ? 0.12 : 0;
   const maxHp = h.stats.maxHp * (1 + fort);
   const u = {
-    id: w.nextId++, playerSlot: p.slot, teamId: p.teamId, heroId: p.heroId, passiveId: p.passiveId,
+    id: w.nextId++, playerSlot: p.slot, teamId: p.teamId, heroId: p.heroId, passiveId: p.passiveId, spellId: p.spellId,
     augments: p.augments.slice(), x: spawn.x, y: spawn.y, facing: spawn.x <= 0 ? 0 : Math.PI,
     radius: h.stats.radius, maxHp, hp: maxHp, baseSpeed: h.stats.moveSpeed, baseTenacity: h.stats.tenacity,
-    statuses: [], shields: [], flags: {}, cds: { basic: 0, s1: 0, s2: 0, s3: 0 }, cdMax: { basic: 1, s1: 1, s2: 1, s3: 1 },
+    statuses: [], shields: [], flags: {}, cds: { basic: 0, s1: 0, s2: 0, s3: 0, sp: 0 }, cdMax: { basic: 1, s1: 1, s2: 1, s3: 1, sp: SPELLS[p.spellId] ? SPELLS[p.spellId].cd : 22 },
     cast: null, dash: null, forced: null, combo: { idx: 0, timer: 0 }, move: { x: 0, y: 0 },
     aim: { x: spawn.x <= 0 ? 1 : -1, y: 0 }, buffer: null, windStacks: 0, windTimer: 0,
     lastDamagedAt: w.time, stillArmed: true, dr: { count: 0, timer: 0 }, ironIcd: 0, nextBasicSlow: false,

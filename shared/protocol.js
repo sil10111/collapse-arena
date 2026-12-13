@@ -13,7 +13,7 @@ export const RULES = {
   augmentTime: 15,       // 回合间强化选择（秒）
   roundsToWin: 2,        // BO3：先赢 2 回合
   maxTies: 3,            // 平局回合上限（超过后按总伤害判胜）
-  inputBuffer: 0.25,     // 操作缓冲（秒）
+  inputBuffer: 0.35,     // 操作缓冲（秒）
   augmentChoices: 3,     // 每次提供的强化数量
   loserRerolls: 1,       // 回合失败方免费刷新次数
 };

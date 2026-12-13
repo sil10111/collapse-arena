@@ -60,7 +60,7 @@ export const DUANFENG = {
     },
     {
       slot: 's3', id: 'skyRend', name: '裂空剑气', short: '剑气', kind: 'piercingWave', aim: 'line',
-      cd: 9.5, windup: 0.22, recovery: 0.12, range: 500, speed: 920, width: 68,
+      cd: 9.5, windup: 0.28, recovery: 0.12, range: 500, speed: 920, width: 68,
       dmg: 150, executeThreshold: 0.35, executeBonus: 0.30,
       knockup: 0.45, shredPct: 0.18, shredDur: 3.0, castMoveMult: 0.2,
       tags: ['projectile', 'knockup', 'shred'],

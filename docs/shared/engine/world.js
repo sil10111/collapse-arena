@@ -4,6 +4,7 @@ import { DT, TICK_RATE, mulberry32, emit } from './core.js';
 import { updateStatuses, recompute, shieldTotal } from './statusSystem.js';
 import { arbiter } from './physics.js';
 import { consumeInputs, tickUnitTimers, updateCasts, updateProjectiles, processPending, dealDamage, dashSweep, onDashEnd, onWallSlam } from './skillRunner.js';
+import { spellAura } from './spells.js';
 import { initMatch, updatePhase, updateRound } from './matchFlow.js';
 
 export { DT, TICK_RATE };
@@ -40,6 +41,7 @@ export function tick(w) {
       updateStatuses(w, u, DT);
       if (u.dead) continue;
       tickUnitTimers(w, u, DT);
+      spellAura(w, u);
       recompute(w, u);
     }
     updateCasts(w);                                     // 3
@@ -64,14 +66,14 @@ export function snapshot(w) {
     t: w.tick, ph: m.phase, pt: r2(m.phaseT), rd: m.round, rt: r2(m.roundTime), wins: m.wins.slice(),
     win: m.winner, lw: m.lastWinner, er: m.endReason, zr: Math.round(m.zoneR), mode: m.mode,
     rune: m.rune.state === 'active' ? { x: m.rune.x, y: m.rune.y } : null, rs: m.rune.state,
-    pl: w.players.map(p => ({ s: p.slot, tm: p.teamId, n: p.name, h: p.heroId, pa: p.passiveId, rd: p.ready, au: p.augments.slice(), of: p.offer.slice(), rr: p.rerolls, pk: p.picked, ai: p.isAI })),
+    pl: w.players.map(p => ({ s: p.slot, tm: p.teamId, n: p.name, h: p.heroId, pa: p.passiveId, sp: p.spellId, rd: p.ready, au: p.augments.slice(), of: p.offer.slice(), rr: p.rerolls, pk: p.picked, ai: p.isAI })),
     u: w.units.map(u => ({
-      id: u.id, s: u.playerSlot, tm: u.teamId, h: u.heroId, pa: u.passiveId, x: r1(u.x), y: r1(u.y), f: r2(u.facing),
+      id: u.id, s: u.playerSlot, tm: u.teamId, h: u.heroId, pa: u.passiveId, sp: u.spellId, x: r1(u.x), y: r1(u.y), f: r2(u.facing),
       hp: Math.round(u.hp), mhp: Math.round(u.maxHp), sh: Math.round(shieldTotal(u)),
       st: u.statuses.map(s => [s.type, r2(s.remaining), r2(s.dur)]),
       c: u.cast ? { s: u.cast.slot, k: u.cast.kind, p: u.cast.phase, t: r2(u.cast.t), ax: r2(u.cast.ax), ay: r2(u.cast.ay) } : null,
-      cd: { basic: r2(u.cds.basic), s1: r2(u.cds.s1), s2: r2(u.cds.s2), s3: r2(u.cds.s3) },
-      cm: { basic: r2(u.cdMax.basic), s1: r2(u.cdMax.s1), s2: r2(u.cdMax.s2), s3: r2(u.cdMax.s3) },
+      cd: { basic: r2(u.cds.basic), s1: r2(u.cds.s1), s2: r2(u.cds.s2), s3: r2(u.cds.s3), sp: r2(u.cds.sp) },
+      cm: { basic: r2(u.cdMax.basic), s1: r2(u.cdMax.s1), s2: r2(u.cdMax.s2), s3: r2(u.cdMax.s3), sp: r2(u.cdMax.sp) },
       ws: u.windStacks, cb: u.combo.idx, dead: u.dead, mv: u.dash ? u.dash.kind : (u.forced ? 'forced' : null),
       ms: Math.round(u.flags.moveSpeed || 0), cmv: u.flags.canMove ? 1 : 0, r: u.radius,
     })),

@@ -14,7 +14,7 @@ const [url, kind = 'desktop', shot = '/tmp/audio.png'] = process.argv.slice(2);
   // 1) 离线渲染所有音效 + 三种 BGM 状态：无异常、无 NaN、不削波、有声音
   out.render = await page.evaluate(async () => {
     const { AudioEngine } = await import('./audio.js');
-    const names = ['swing:0', 'swing:1', 'swing:2', 'hit:phys', 'hit:true', 'hit:exec', 'hit:zone', 'dash', 'pierce', 'stance', 'stanceMiss', 'clang', 'counterSlash', 'knockback', 'wallSlam', 'charge', 'wave', 'knockup', 'shred', 'stack:1', 'stack:2', 'stack:3', 'burst', 'shield', 'rune', 'runeSpawn', 'immune', 'interrupt', 'death', 'roundStart', 'fight', 'win', 'lose', 'click'];
+    const names = ['swing:0', 'swing:1', 'swing:2', 'hit:phys', 'hit:true', 'hit:exec', 'hit:zone', 'dash', 'pierce', 'stance', 'stanceMiss', 'clang', 'counterSlash', 'knockback', 'wallSlam', 'charge', 'wave', 'knockup', 'shred', 'stack:1', 'stack:2', 'stack:3', 'burst', 'shield', 'rune', 'runeSpawn', 'immune', 'interrupt', 'flash', 'redirect', 'frenzy', 'weaken', 'cleanse', 'sprint', 'heal', 'death', 'roundStart', 'fight', 'win', 'lose', 'click'];
     const SR = 44100, DUR = names.length * 1.2 + 2;
     const oc = new OfflineAudioContext(2, Math.ceil(SR * DUR), SR);
     const a = new AudioEngine(); a.muted = false; a.offline = true; a.attach(oc);
@@ -29,13 +29,13 @@ const [url, kind = 'desktop', shot = '/tmp/audio.png'] = process.argv.slice(2);
     // BGM
     const bg = {};
     for (const st of ['calm', 'battle', 'tension']) {
-      const oc2 = new OfflineAudioContext(2, SR * 10, SR), b = new AudioEngine(); b.muted = false; b.offline = true; b.attach(oc2); b.state = st; b.applyLayers();
+      const oc2 = new OfflineAudioContext(2, SR * 10, SR), b = new AudioEngine(); b.muted = false; b.offline = true; b.attach(oc2); b.state = st; b.applyLayers(); for (const k in b.layers) b.layers[k].gain.value = ({ calm: { pad: .8, arp: .55, pulse: .8, bell: .85 }, battle: { pad: .5, arp: .55, lead: 1, drums: 1, bass: 1 }, tension: { pad: .5, arp: .45, lead: 1, drums: 1, bass: 1, tension: 1 } })[st][k] || 0;
       oc2.suspend && 0;
       for (let n = 0; n < 64; n++) { const t = 0.05 + n * (60 / 104 / 4); if (t > 9) break; b.bgmStep(n, t); }
       // 分层音量需从 0 渐入，直接预置目标值以便测量
       const r = await oc2.startRendering(); let pk = 0, nan = false, rms = 0; const dd = r.getChannelData(0);
       for (let i = 0; i < dd.length; i++) { const v = dd[i]; if (v !== v) nan = true; else { pk = Math.max(pk, Math.abs(v)); rms += v * v; } }
-      bg[st] = { peak: +pk.toFixed(3), rms: +Math.sqrt(rms / dd.length).toFixed(4), nan, errors: b.stats.errors };
+      bg[st] = { state: st, peak: +pk.toFixed(3), rms: +Math.sqrt(rms / dd.length).toFixed(4), nan, errors: b.stats.errors };
     }
     res.bgm = bg;
     return res;
@@ -88,7 +88,7 @@ const [url, kind = 'desktop', shot = '/tmp/audio.png'] = process.argv.slice(2);
   await browser.close();
   const R = out.render;
   const ok = errors.length === 0 && out.audioErrors === 0 && R.errors === 0 && R.played === R.expected && !R.nan && R.peak <= 1.0 && R.silent.length === 0 &&
-    Object.values(R.bgm).every(x => !x.nan && x.errors === 0 && x.peak <= 1 && x.peak > 0.01) &&
+    Object.values(R.bgm).every(x => !x.nan && x.errors === 0 && x.peak <= 1 && x.rms > 0.04) &&
     out.afterGesture.ctx === 'running' && out.bgmRound === 'battle' && out.bgmTension === 'tension' && out.sfxPlayedInMatch >= 8 &&
     !out.muteGeometry.overlapsExit && !out.muteGeometry.overlapsCenterHud && out.afterMute.muted && out.afterMute.ls === '1' && out.afterMute.cls && out.mutedGain < 0.01 && out.noSfxWhileMuted &&
     !out.afterUnmute.muted && out.afterUnmute.gain > 0.5 && out.lobbyMuteVisible;

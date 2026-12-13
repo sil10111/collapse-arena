@@ -5,18 +5,25 @@ const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
 
 // BGM 分层目标音量（按状态淡入淡出）
 const LAYERS = {
-  calm:    { pad: 0.9,  arp: 0.7, pulse: 1, drums: 0, bass: 0, tension: 0 },
-  battle:  { pad: 0.45, arp: 0.4, pulse: 0, drums: 1, bass: 1, tension: 0 },
-  tension: { pad: 0.45, arp: 0.3, pulse: 0, drums: 1, bass: 1, tension: 1 },
-  off:     { pad: 0, arp: 0, pulse: 0, drums: 0, bass: 0, tension: 0 },
+  calm:    { pad: 0.8, arp: 0.55, pulse: 0.8, bell: 0.85, lead: 0, drums: 0, bass: 0, tension: 0 },
+  battle:  { pad: 0.5, arp: 0.55, pulse: 0,   bell: 0, lead: 1, drums: 1, bass: 1, tension: 0 },
+  tension: { pad: 0.5, arp: 0.45, pulse: 0,   bell: 0, lead: 1, drums: 1, bass: 1, tension: 1 },
+  off:     { pad: 0,   arp: 0,    pulse: 0,   bell: 0, lead: 0, drums: 0, bass: 0, tension: 0 },
 };
 const CHORDS = [ { root: 45, notes: [57, 60, 64] }, { root: 41, notes: [57, 60, 65] }, { root: 48, notes: [55, 60, 64] }, { root: 43, notes: [55, 59, 62] } ];
-const BPM = 104, STEP = 60 / BPM / 4;
+const BPM = 112, STEP = 60 / BPM / 4;
+const MEL = [
+  [[0, 69, 3], [3, 72, 3], [6, 76, 2], [8, 74, 2], [10, 72, 2], [12, 69, 4]],
+  [[0, 69, 3], [3, 72, 3], [6, 77, 2], [8, 76, 2], [10, 72, 2], [12, 65, 4]],
+  [[0, 67, 3], [3, 72, 3], [6, 76, 2], [8, 79, 3], [11, 76, 2], [13, 74, 3]],
+  [[0, 74, 3], [3, 71, 3], [6, 67, 2], [8, 69, 2], [10, 71, 2], [12, 74, 4]],
+];
+const DUCK = { hit: 0.78, wallSlam: 0.5, clang: 0.6, counterSlash: 0.6, wave: 0.65, dash: 0.75, burst: 0.65, flash: 0.65, frenzy: 0.55, weaken: 0.55, cleanse: 0.6, sprint: 0.7, swing: 0.85, death: 0.5, win: 0.6, lose: 0.6, fight: 0.6 };
 const MIN_GAP = { hit: 0.05, zone: 0.4, click: 0.03, stack: 0.05, immune: 0.15, shield: 0.1 };
 
 export class AudioEngine {
   constructor() {
-    this.ctx = null; this.ready = false; this.unlocked = false; this.offline = false; this.offset = 0;
+    this.ctx = null; this.ready = false; this.unlocked = false; this.offline = false; this.duckT = 0; this.offset = 0;
     this.muted = false; try { this.muted = localStorage.getItem(LS) === '1'; } catch {}
     this.state = 'off'; this.voices = 0; this._vm = 1; this.last = {}; this.listeners = [];
     this.stats = { played: 0, errors: 0, last: '' };
@@ -25,7 +32,7 @@ export class AudioEngine {
   // ---------- 初始化 / 解锁 ----------
   installUnlock() {
     const h = () => this.unlock();
-    for (const ev of ['pointerdown', 'touchstart', 'touchend', 'mousedown', 'keydown', 'click']) window.addEventListener(ev, h, { capture: true, passive: true });
+    for (const ev of ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'mousedown', 'keydown', 'click']) window.addEventListener(ev, h, { capture: true, passive: true });
     document.addEventListener('visibilitychange', () => this.onVisibility());
     window.addEventListener('pagehide', () => { if (this.ctx && this.ctx.state === 'running') this.ctx.suspend().catch(() => {}); });
   }
@@ -55,10 +62,18 @@ export class AudioEngine {
     this.limit = c.createDynamicsCompressor();
     this.limit.threshold.value = -3; this.limit.knee.value = 0; this.limit.ratio.value = 20; this.limit.attack.value = 0.001; this.limit.release.value = 0.08;
     this.master.connect(this.comp); this.comp.connect(this.limit); this.limit.connect(c.destination);
-    this.sfxBus = c.createGain(); this.sfxBus.gain.value = 0.9; this.sfxBus.connect(this.master);
-    this.bgmBus = c.createGain(); this.bgmBus.gain.value = 0.3; this.bgmBus.connect(this.master);
+    this.sfxBus = c.createGain(); this.sfxBus.gain.value = 1.3; this.sfxBus.connect(this.master);
+    this.duck = c.createGain(); this.duck.gain.value = 1; this.duck.connect(this.master);
+    this.bgmBus = c.createGain(); this.bgmBus.gain.value = 0.62; this.bgmBus.connect(this.duck);
+    // 旋律回声（营造空间感）
+    this.delayIn = c.createGain(); this.delayIn.gain.value = 0.38;
+    this.delay = c.createDelay(1); this.delay.delayTime.value = 60 / BPM * 0.75;
+    this.fb = c.createGain(); this.fb.gain.value = 0.34;
+    this.fbLp = c.createBiquadFilter(); this.fbLp.type = 'lowpass'; this.fbLp.frequency.value = 2600;
+    this.delayIn.connect(this.delay); this.delay.connect(this.fbLp); this.fbLp.connect(this.fb); this.fb.connect(this.delay); this.fbLp.connect(this.bgmBus);
     this.layers = {};
-    for (const k of Object.keys(LAYERS.calm)) { const g = c.createGain(); g.gain.value = 0; g.connect(this.bgmBus); this.layers[k] = g; }
+    for (const k of Object.keys(LAYERS.calm)) { const g = c.createGain(); g.gain.value = 0; g.connect(this.bgmBus); if (k === 'lead' || k === 'bell') g.connect(this.delayIn); this.layers[k] = g; }
+    if (!this.offline) ctx.onstatechange = () => this.emit();
     const len = c.sampleRate * 2, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
     let seed = 12345; for (let i = 0; i < len; i++) { seed = (seed * 1664525 + 1013904223) >>> 0; d[i] = seed / 2147483648 - 1; }
     this.noiseBuf = buf;
@@ -83,6 +98,12 @@ export class AudioEngine {
   onChange(fn) { this.listeners.push(fn); }
   emit() { for (const f of this.listeners) f(this); }
 
+  /** 音效闪避：重击瞬间压低音乐，随后平滑回升 */
+  duckBgm(depth) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime, g = this.duck.gain;
+    g.cancelScheduledValues(t); g.setTargetAtTime(depth, t, 0.012); g.setTargetAtTime(1, t + 0.09, 0.16);
+  }
   // ---------- 合成基元 ----------
   tone(o) {
     const c = this.ctx, bgm = !!o.bus;
@@ -126,7 +147,8 @@ export class AudioEngine {
     const now = performance.now() / 1000;
     if (this.last[key] && now - this.last[key] < gap) return;
     this.last[key] = now;
-    this._vm = mine ? 1 : 0.7;
+    this._vm = mine ? 1 : 0.75;
+    if (DUCK[name]) this.duckBgm(DUCK[name]);
     try { const fn = this['s_' + name]; if (fn) { fn.call(this, arg); this.stats.played++; this.stats.last = name; } }
     catch (e) { this.stats.errors++; }
   }
@@ -202,6 +224,37 @@ export class AudioEngine {
   s_fight() { [523, 784].forEach(f => this.tone({ f, dur: 0.45, vol: 0.1, type: 'triangle' })); this.noise({ type: 'bandpass', f: 500, f2: 3000, q: 1.5, dur: 0.3, vol: 0.14 }); this.thump(0.4, 100, 50, 0.2); }
   s_win() { [523, 659, 784, 1047].forEach((f, i) => { this.tone({ f, dur: 0.6, vol: 0.12, at: i * 0.1, type: 'triangle' }); this.tone({ f: f / 2, dur: 0.6, vol: 0.06, at: i * 0.1 }); }); }
   s_lose() { [392, 330, 262].forEach((f, i) => this.tone({ f, dur: 0.6, vol: 0.12, at: i * 0.15, type: 'triangle', lp: 1400 })); }
+  // —— 小技能 ——
+  s_flash() {
+    this.noise({ type: 'bandpass', f: 900, f2: 6500, q: 2.2, dur: 0.2, vol: 0.34 });
+    this.tone({ f: 500, f2: 2600, dur: 0.16, vol: 0.14, type: 'sawtooth', lp: 3200 });
+    this.bell(1568, [1, 1.33, 1.68], 0.55, 0.1, 0.06, 'triangle');
+    this.thump(0.35, 160, 70, 0.12, 0.1);
+  }
+  s_redirect() { this.tone({ f: 1760, f2: 2960, dur: 0.12, vol: 0.12, type: 'square', lp: 4000 }); this.noise({ type: 'highpass', f: 5000, dur: 0.06, vol: 0.14 }); this.bell(2349, [1, 1.5], 0.3, 0.07, 0.04, 'triangle'); }
+  s_frenzy() {
+    this.tone({ f: 80, f2: 190, dur: 0.7, vol: 0.34, type: 'sawtooth', lp: 650, att: 0.03 });
+    this.noise({ type: 'lowpass', f: 400, f2: 2200, q: 0.8, dur: 0.65, vol: 0.34 });
+    this.tone({ f: 220, f2: 880, dur: 0.45, vol: 0.12, type: 'triangle', att: 0.05 });
+    this.thump(0.7, 120, 40, 0.3); this.thump(0.5, 140, 50, 0.25, 0.18);
+  }
+  s_weaken() {
+    this.tone({ f: 200, f2: 46, dur: 1.0, vol: 0.5, att: 0.02 });
+    this.tone({ f: 330, f2: 110, dur: 0.8, vol: 0.14, type: 'triangle', det: 12, lp: 900 });
+    this.noise({ type: 'lowpass', f: 1000, f2: 110, dur: 0.8, vol: 0.34 });
+    this.tone({ f: 90, f2: 70, dur: 0.9, vol: 0.18, at: 0.1, type: 'sawtooth', lp: 220 });
+  }
+  s_cleanse() {
+    this.bell(1760, [1, 1.5, 2.01, 2.7, 3.2], 1.0, 0.12, 0, 'sine');
+    [1319, 1760, 2349, 3136].forEach((f, i) => this.tone({ f, dur: 0.4, vol: 0.1, at: i * 0.05, type: 'triangle' }));
+    this.noise({ type: 'highpass', f: 6500, dur: 0.4, vol: 0.14 });
+  }
+  s_sprint() {
+    this.noise({ type: 'bandpass', f: 300, f2: 2600, q: 1.1, dur: 0.55, vol: 0.4, att: 0.04 });
+    this.tone({ f: 500, f2: 900, dur: 0.14, vol: 0.12, type: 'triangle' }); this.tone({ f: 640, f2: 1100, dur: 0.14, vol: 0.1, type: 'triangle', at: 0.08 });
+    this.tone({ f: 140, f2: 360, dur: 0.4, vol: 0.2 });
+  }
+  s_heal() { this.tone({ f: 880, f2: 1320, dur: 0.12, vol: 0.05, type: 'triangle' }); }
   s_click() { this.tone({ f: 760, f2: 520, dur: 0.05, vol: 0.07 }); this.noise({ type: 'highpass', f: 4000, dur: 0.02, vol: 0.03 }); }
 
   // ---------- 动态 BGM ----------
@@ -217,47 +270,69 @@ export class AudioEngine {
   startScheduler() {
     if (this.timer || this.offline) return;
     this.nextTime = this.ctx.currentTime + 0.1; this.step = 0;
-    this.timer = setInterval(() => this.pump(), 60);
+    this.timer = setInterval(() => this.pump(), 50);
   }
   pump() {
     const c = this.ctx;
     if (!c || c.state !== 'running') return;
     if (this.nextTime < c.currentTime - 0.3) this.nextTime = c.currentTime + 0.05;
-    while (this.nextTime < c.currentTime + 0.3) {
+    while (this.nextTime < c.currentTime + 0.35) {
       if (!this.muted && this.state !== 'off') { try { this.bgmStep(this.step, this.nextTime); } catch { this.stats.errors++; } }
       this.nextTime += STEP; this.step = (this.step + 1) % 64;
     }
   }
   bgmStep(n, t) {
     const L = this.layers, tg = LAYERS[this.state], bar = Math.floor(n / 16), s = n % 16, ch = CHORDS[bar];
-    const at = t - this.now; // tone/noise 的 at 相对 now
+    const at = t - this.now;
     const on = k => tg[k] > 0.02;
-    const T = (o) => this.tone({ ...o, at: at + (o.at || 0) });
-    const N = (o) => this.noise({ ...o, at: at + (o.at || 0) });
+    const T = o => this.tone({ ...o, at: at + (o.at || 0) });
+    const N = o => this.noise({ ...o, at: at + (o.at || 0) });
+    const D = STEP * 16;
+    // 铺底：温暖的双层 Pad + 根音
     if (s === 0 && on('pad')) {
-      const d = STEP * 16;
-      for (const m of ch.notes) { T({ f: mtof(m), dur: d * 1.05, vol: 0.09, type: 'triangle', att: 0.5, lp: 1100, bus: L.pad, det: -4 }); T({ f: mtof(m), dur: d * 1.05, vol: 0.05, type: 'sine', att: 0.6, bus: L.pad, det: 5 }); }
-      T({ f: mtof(ch.root), dur: d, vol: 0.12, att: 0.3, bus: L.pad });
+      for (const m of ch.notes) {
+        T({ f: mtof(m), dur: D * 1.08, vol: 0.2, type: 'triangle', att: 0.45, lp: 1400, bus: L.pad, det: -5 });
+        T({ f: mtof(m), dur: D * 1.08, vol: 0.11, type: 'sawtooth', att: 0.6, lp: 700, bus: L.pad, det: 6 });
+      }
+      T({ f: mtof(ch.root), dur: D, vol: 0.24, att: 0.25, bus: L.pad });
     }
+    // 琶音
     if (on('arp') && [0, 3, 6, 10, 12].includes(s)) {
       const k = [0, 3, 6, 10, 12].indexOf(s);
-      T({ f: mtof(ch.notes[k % 3] + 12 + (k === 4 ? 12 : 0)), dur: 0.4, vol: 0.1, type: 'triangle', lp: 2400, bus: L.arp });
+      T({ f: mtof(ch.notes[k % 3] + 12 + (k === 4 ? 12 : 0)), dur: 0.42, vol: 0.2, type: 'triangle', lp: 2800, bus: L.arp });
     }
-    if (on('pulse') && (s === 0 || s === 10)) T({ f: mtof(ch.root + 12), dur: 0.5, vol: s === 0 ? 0.16 : 0.09, lp: 600, bus: L.pulse });
+    // 安静：心跳脉冲 + 空灵钟音动机
+    if (on('pulse') && (s === 0 || s === 10)) T({ f: mtof(ch.root + 12), dur: 0.55, vol: s === 0 ? 0.3 : 0.17, lp: 700, bus: L.pulse });
+    if (on('bell')) for (const [ms, midi] of MEL[bar]) if (ms === s && (s === 0 || s === 8 || s === 10)) {
+      T({ f: mtof(midi), dur: 1.4, vol: 0.26, type: 'sine', att: 0.01, bus: L.bell });
+      T({ f: mtof(midi + 12), dur: 0.9, vol: 0.07, type: 'triangle', att: 0.01, bus: L.bell });
+    }
+    // 战斗：主旋律
+    if (on('lead')) for (const [ms, midi, len] of MEL[bar]) if (ms === s) {
+      const d = STEP * len * 0.95;
+      T({ f: mtof(midi), dur: d + 0.12, vol: 0.2, type: 'triangle', att: 0.006, lp: 3600, bus: L.lead });
+      T({ f: mtof(midi), dur: d + 0.08, vol: 0.06, type: 'square', att: 0.006, lp: 2400, bus: L.lead, det: 7 });
+    }
+    // 打击乐：四四拍底鼓 + 反拍军鼓/拍手 + 十六分踩镲
     if (on('drums')) {
-      if (s % 4 === 0) T({ f: 125, f2: 42, dur: 0.2, vol: 0.5, att: 0.002, bus: L.drums });
-      if (s === 4 || s === 12) N({ type: 'bandpass', f: 1900, q: 0.8, dur: 0.11, vol: 0.1, bus: L.drums });
-      if (s % 4 === 2) N({ type: 'highpass', f: 8000, dur: 0.035, vol: 0.06, bus: L.drums });
-      if (s === 15) N({ type: 'highpass', f: 8000, dur: 0.03, vol: 0.03, bus: L.drums });
+      if (s % 4 === 0) { T({ f: 135, f2: 42, dur: 0.22, vol: 0.85, att: 0.002, bus: L.drums }); N({ type: 'lowpass', f: 300, dur: 0.04, vol: 0.2, bus: L.drums }); }
+      if (s === 4 || s === 12) { N({ type: 'bandpass', f: 2100, q: 0.7, dur: 0.14, vol: 0.3, bus: L.drums }); T({ f: 200, f2: 130, dur: 0.1, vol: 0.2, type: 'triangle', bus: L.drums }); }
+      if (s % 2 === 0) N({ type: 'highpass', f: 8000, dur: 0.04, vol: s % 4 === 2 ? 0.16 : 0.08, bus: L.drums });
+      if (s === 7 || s === 15) N({ type: 'highpass', f: 7000, dur: 0.07, vol: 0.1, bus: L.drums });
+      if (this.state === 'tension' && s % 2 === 1) N({ type: 'highpass', f: 9000, dur: 0.03, vol: 0.07, bus: L.drums });
+      if (this.state === 'tension' && bar === 3 && s >= 12) N({ type: 'bandpass', f: 1800, q: 0.7, dur: 0.07, vol: 0.14, bus: L.drums });
     }
-    if (on('bass') && [0, 3, 6, 8, 10, 14].includes(s)) {
+    // 温暖低音（锯齿 + 正弦）
+    if (on('bass') && [0, 3, 6, 8, 11, 14].includes(s)) {
       const oct = (s === 6 || s === 14) ? 12 : 0;
-      T({ f: mtof(ch.root + oct), dur: 0.16, vol: 0.2, type: 'sawtooth', lp: 380, bus: L.bass });
+      T({ f: mtof(ch.root + oct), dur: 0.2, vol: 0.34, type: 'sawtooth', lp: 480, bus: L.bass });
+      T({ f: mtof(ch.root + oct), dur: 0.24, vol: 0.3, type: 'sine', bus: L.bass });
     }
+    // 紧张层：十六分高频脉冲 + 失谐持续音 + 小节末上升噪声
     if (on('tension')) {
-      T({ f: mtof(ch.root + 31 + (s % 8 === 7 ? 12 : 0)), dur: 0.1, vol: s % 4 === 0 ? 0.07 : 0.04, type: 'triangle', lp: 3000, bus: L.tension });
-      if (s === 0) T({ f: mtof(ch.root + 18), dur: STEP * 16, vol: 0.06, att: 0.8, bus: L.tension, det: 8 });
-      if (bar === 3 && s === 8) N({ type: 'bandpass', f: 400, f2: 6000, q: 1.5, dur: STEP * 8, vol: 0.09, att: STEP * 6, bus: L.tension });
+      T({ f: mtof(ch.root + 31 + (s % 8 === 7 ? 12 : 0)), dur: 0.11, vol: s % 4 === 0 ? 0.15 : 0.08, type: 'triangle', lp: 3200, bus: L.tension });
+      if (s === 0) T({ f: mtof(ch.root + 18), dur: D, vol: 0.12, att: 0.8, bus: L.tension, det: 9 });
+      if (s === 8) N({ type: 'bandpass', f: 400, f2: 6500, q: 1.5, dur: STEP * 8, vol: 0.14, att: STEP * 6, bus: L.tension });
     }
   }
 }

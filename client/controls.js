@@ -1,6 +1,8 @@
+import { ICONS, SLOT_COLORS } from './icons.js';
+import { SPELLS } from '../shared/config/spells.js';
 // 输入：左侧浮动摇杆 + 右侧普攻/技能扇形按钮（拖动瞄准、拖到"取消"区取消）+ 桌面 WASD/鼠标/按键
 const DRAG_THRESHOLD = 16;
-const KEYMAP = { KeyJ: 'basic', Space: 'basic', KeyQ: 's1', Digit1: 's1', KeyE: 's2', Digit2: 's2', KeyR: 's3', Digit3: 's3' };
+const KEYMAP = { KeyJ: 'basic', Space: 'basic', KeyQ: 's1', Digit1: 's1', KeyE: 's2', Digit2: 's2', KeyR: 's3', Digit3: 's3', KeyF: 'sp', Digit4: 'sp' };
 
 export class Controls {
   constructor(root, canvas) {
@@ -18,6 +20,7 @@ export class Controls {
     this.basicHold = null;
     this.build();
     this.bind();
+    this.fit(); window.addEventListener('resize', () => this.fit());
   }
 
   build() {
@@ -33,26 +36,34 @@ export class Controls {
     this.joyZone = this.root.querySelector('#joyZone');
   }
 
-  /** 根据英雄配置生成按钮：普攻居中，2–4 个技能沿弧线排列 */
-  setHero(hero) {
-    const skills = hero.skills.slice(0, 4);
-    const n = skills.length;
-    const arcs = { 1: [225], 2: [195, 255], 3: [180, 225, 270], 4: [180, 210, 240, 270] };
-    const rad = n >= 4 ? 112 : 104;
-    const keyHint = { basic: 'J', s1: 'Q', s2: 'E', s3: 'R' };
-    let html = `<button class="sk sk-basic" data-slot="basic" data-kind="basic"><span class="sk-name">${hero.basic.short}</span><i class="sk-key">${keyHint.basic}</i><span class="sk-cd"></span></button>`;
-    skills.forEach((s, i) => {
-      const a = arcs[n][i] * Math.PI / 180;
-      const x = Math.cos(a) * rad, y = Math.sin(a) * rad;
-      html += `<button class="sk" data-slot="${s.slot}" data-kind="${s.aim}" style="--dx:${x.toFixed(1)}px;--dy:${y.toFixed(1)}px"><span class="sk-name">${s.short}</span><i class="sk-key">${keyHint[s.slot] || ''}</i><span class="sk-cd"></span><b class="sk-num"></b></button>`;
-    });
+  /** 根据英雄 + 小技能生成图标按钮：普攻居中偏右下，S1/S2/S3 沿弧线，小技能在左侧；文字标注在按钮下方 */
+  setLoadout(hero, spellId) {
+    this.hero = hero; this.spellId = spellId;
+    const skills = hero.skills.slice(0, 3);
+    const spell = SPELLS[spellId] || null;
+    const keys = { basic: 'J', s1: 'Q', s2: 'E', s3: 'R', sp: 'F' };
+    const pos = { basic: [0, 0, 80], s1: [-112, 8, 64], s2: [-82, -86, 64], s3: [0, -118, 64], sp: [-184, -54, 56] };
+    const wrap = (slot, kind, label, icon, color) => {
+      const [dx, dy, sz] = pos[slot];
+      return `<div class="sk-wrap sk-w-${slot}" style="--dx:${dx}px;--dy:${dy}px;--sz:${sz}px;--c:${color}">
+        <button class="sk${slot === 'basic' ? ' sk-basic' : ''}" data-slot="${slot}" data-kind="${kind}" aria-label="${label}" type="button">${icon}<span class="sk-cd"></span><b class="sk-num"></b></button><i class="sk-key">${keys[slot]}</i>
+        <span class="sk-lbl">${label}</span></div>`;
+    };
+    let html = wrap('basic', 'basic', '普攻', ICONS.basic, SLOT_COLORS.basic);
+    skills.forEach(s => { html += wrap(s.slot, s.aim, s.short, ICONS[s.slot], SLOT_COLORS[s.slot]); });
+    if (spell) html += wrap('sp', spell.aim, spell.short, ICONS[spell.id], spell.color);
     this.skillsEl.innerHTML = html;
-    this.skillEls = {};
+    this.skillEls = {}; this.cds = {};
     for (const el of this.skillsEl.querySelectorAll('.sk')) {
       this.skillEls[el.dataset.slot] = el;
       el.addEventListener('pointerdown', e => this.onSkillDown(e, el));
       el.addEventListener('contextmenu', e => e.preventDefault());
     }
+  }
+  /** 屏幕自适应缩放系数（手机横屏 ≈0.9，iPad ≈1.2） */
+  fit() {
+    const k = Math.max(0.8, Math.min(1.2, Math.min(window.innerWidth / 900, window.innerHeight / 430)));
+    this.root.style.setProperty('--k', k.toFixed(3));
   }
 
   push(slot, ax = 0, ay = 0) { this.acts.push({ slot, ax: Math.round(ax * 1000) / 1000, ay: Math.round(ay * 1000) / 1000, seq: this.seq++ }); }

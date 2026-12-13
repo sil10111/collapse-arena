@@ -4,8 +4,10 @@ import { applyStatus, recompute, addShield, absorbShield, shieldTotal, removeSta
 import { HEROES } from '../config/heroes/index.js';
 import { AUGMENT_BY_ID } from '../config/augments.js';
 import { RULES } from '../protocol.js';
+import { castSpell } from './spells.js';
+import { SPELLS } from '../config/spells.js';
 
-export const SLOTS = ['basic', 's1', 's2', 's3'];
+export const SLOTS = ['basic', 's1', 's2', 's3', 'sp'];
 export const heroOf = u => HEROES[u.heroId];
 export function skillOf(u, slot) {
   const h = heroOf(u);
@@ -64,6 +66,7 @@ export function cooldownFor(u, slot, sk) {
 /** 尝试开始一次施法；成功返回 true */
 export function tryStart(w, u, slot, ax, ay) {
   if (u.dead) return false;
+  if (slot === 'sp') return castSpell(w, u, ax, ay);      // 小技能不占用施法槽，可在技能前摇中释放
   const sk = skillOf(u, slot);
   if (!sk) return false;
   const f = u.flags;
@@ -102,9 +105,10 @@ const round2 = v => Math.round(v * 100) / 100;
 export function tickUnitTimers(w, u, dt) {
   let rate = 1;
   if (hasAug(u, 'desperate') && u.hp / u.maxHp < AUGMENT_BY_ID.desperate.hpThreshold) rate = 1 / (1 - AUGMENT_BY_ID.desperate.cdr);
+  const fr = u.statuses.some(s => s.type === 'frenzy') ? 1 + SPELLS.frenzy.haste : 1;   // 狂暴：冷却加速
   for (const s of SLOTS) {
-    if (s === 'basic') u.cds[s] = Math.max(0, u.cds[s] - dt);
-    else u.cds[s] = Math.max(0, u.cds[s] - dt * rate);
+    if (s === 'basic') u.cds[s] = Math.max(0, u.cds[s] - dt * fr);
+    else u.cds[s] = Math.max(0, u.cds[s] - dt * rate * fr);
   }
   if (u.combo.timer > 0) { u.combo.timer -= dt; if (u.combo.timer <= 0) { u.combo.timer = 0; u.combo.idx = 0; } }
   if (u.passiveId === 'stillWater' && u.stillArmed) {
@@ -237,10 +241,12 @@ function onHeroHit(w, u, t, { third = false, skill = false } = {}) {
 
 function damageMultOf(w, src, t) {
   let m = 1;
+  if (src.statuses.some(s => s.type === 'frenzy')) m += SPELLS.frenzy.dmg;
   if (src.statuses.some(s => s.type === 'rune')) m += w.map.rune.dmgBonus;
   if (hasAug(src, 'honedEdge')) m += AUGMENT_BY_ID.honedEdge.dmg;
   if (hasAug(src, 'collapseAdapt') && Math.abs(Math.hypot(src.x, src.y) - w.match.zoneR) <= AUGMENT_BY_ID.collapseAdapt.edgeDist) m += AUGMENT_BY_ID.collapseAdapt.dmg;
   if (hasAug(src, 'shieldBreaker') && shieldTotal(t) > 0) m += AUGMENT_BY_ID.shieldBreaker.shieldedBonus;
+  if (src.statuses.some(s => s.type === 'weakened')) m *= 1 - SPELLS.weaken.enemyDmgDown;
   return m;
 }
 
@@ -266,6 +272,12 @@ export function dealDamage(w, src, t, base, type, opt = {}) {
   t.lastDamagedAt = w.time;
   t.stillArmed = true;
   if (src) src.stats.dmg += amt + absorbed;
+  if (src && !src.dead && amt > 0 && opt.kind !== 'zone' && src.statuses.some(s => s.type === 'frenzy')) {   // 狂暴吸血
+    let heal = amt * SPELLS.frenzy.lifesteal;
+    if (hasAug(src, 'desperate')) heal *= AUGMENT_BY_ID.desperate.healMult;
+    const before = src.hp; src.hp = Math.min(src.maxHp, src.hp + heal);
+    if (src.hp - before >= 1) emit(w, { e: 'heal', u: src.id, a: Math.round(src.hp - before) });
+  }
   const k = opt.kind === 'zone' ? 'zone' : opt.slam ? 'slam' : opt.exec ? 'exec' : type === 'true' ? 'true' : 'phys';
   emit(w, { e: 'dmg', u: t.id, s: src ? src.id : 0, a: Math.round(amt), ab: Math.round(absorbed), k, x: Math.round(t.x), y: Math.round(t.y) });
   if (t.hp <= 1e-6) { kill(w, t, src); return amt; }

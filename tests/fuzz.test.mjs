@@ -10,14 +10,14 @@ import { AUGMENTS } from '../shared/config/augments.js';
 function fuzz(seed, ticks = 500) {
   const rng = mulberry32(seed);
   const w = createWorld({ seed });
-  w.players.forEach((p, i) => { p.passiveId = rng() < 0.5 ? 'windMomentum' : 'stillWater'; p.ready = true; p.augments = [AUGMENTS[Math.floor(rng() * AUGMENTS.length)].id]; });
+  w.players.forEach((p, i) => { p.passiveId = rng() < 0.5 ? 'windMomentum' : 'stillWater'; p.ready = true; p.spellId = ['flash', 'frenzy', 'weaken', 'cleanse', 'sprint'][Math.floor(rng() * 5)]; p.augments = [AUGMENTS[Math.floor(rng() * AUGMENTS.length)].id]; });
   startRound(w); w.match.phase = 'round';
   const ai = createAI('hard', 1, seed + 1);
   let seq = 1;
-  const slots = ['basic', 's1', 's2', 's3'];
+  const slots = ['basic', 's1', 's2', 's3', 'sp'];
   const types = ['stun', 'silence', 'root', 'disarm', 'slow', 'amp', 'knockup', 'knockback', 'dot', 'haste', 'unstoppable'];
   for (let t = 0; t < ticks; t++) {
-    const acts = rng() < 0.3 ? [{ slot: slots[Math.floor(rng() * 4)], ax: rng() * 2 - 1, ay: rng() * 2 - 1, seq: seq++ }] : [];
+    const acts = rng() < 0.3 ? [{ slot: slots[Math.floor(rng() * 5)], ax: rng() * 2 - 1, ay: rng() * 2 - 1, seq: seq++ }] : [];
     setInput(w, 0, { mx: rng() * 2 - 1, my: rng() * 2 - 1, ax: rng() - 0.5, ay: rng() - 0.5, acts });
     setInput(w, 1, aiThink(ai, w));
     if (rng() < 0.06) {
