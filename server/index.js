@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { createWorld, tick, snapshot, drainEvents, setInput, TICK_RATE } from '../shared/engine/world.js';
 import { setPrep, pickAugment, rerollAugment, forfeit } from '../shared/engine/matchFlow.js';
-import { C2S, S2C, ERRORS, RULES, PROTOCOL_VERSION, GAME_VERSION } from '../shared/protocol.js';
+import { C2S, S2C, ERRORS, RULES, PROTOCOL_VERSION, GAME_VERSION, normBestOf } from '../shared/protocol.js';
 
 const PORT = +(process.env.PORT || 3200);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -72,13 +72,13 @@ function newCode() {
 }
 
 class Room {
-  constructor(code, host) { this.code = code; this.members = [host]; this.world = null; this.ended = false; this.endAt = 0; host.room = this; }
+  constructor(code, host, bo = 3) { this.bo = normBestOf(bo); this.code = code; this.members = [host]; this.world = null; this.ended = false; this.endAt = 0; host.room = this; }
   start() {
     const seed = (Math.random() * 2 ** 31) >>> 0;
-    this.world = createWorld({ seed, players: this.members.map((c, i) => ({ name: c.name || ('玩家' + (i + 1)) })) });
+    this.world = createWorld({ seed, bestOf: this.bo, players: this.members.map((c, i) => ({ name: c.name || ('玩家' + (i + 1)) })) });
     this.members.forEach((c, i) => {
       c.slot = i;
-      send(c.ws, { type: S2C.START, slot: i, team: this.world.players[i].teamId, code: this.code, seed, names: this.members.map(m => m.name || '玩家') });
+      send(c.ws, { type: S2C.START, slot: i, team: this.world.players[i].teamId, code: this.code, bo: this.bo, seed, names: this.members.map(m => m.name || '玩家') });
     });
     this.lastSnap = -1;
   }
@@ -138,8 +138,9 @@ function handle(client, msg) {
       if (rooms.size >= MAX_ROOMS) return sendErr(ws, ERRORS.SERVER_FULL);
       const code = newCode();
       if (!code) return sendErr(ws, ERRORS.SERVER_FULL);
-      rooms.set(code, new Room(code, client));
-      send(ws, { type: S2C.ROOM, code });
+      const room = new Room(code, client, normBestOf(msg.bo));
+      rooms.set(code, room);
+      send(ws, { type: S2C.ROOM, code, bo: room.bo });
       break;
     }
     case C2S.JOIN: {

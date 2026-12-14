@@ -33,10 +33,10 @@ function interp(a, b, t) {
 
 // ---------------- 会话 ----------------
 class LocalSession {
-  constructor(level) {
+  constructor(level, bestOf = 3) {
     const seed = (Math.random() * 2 ** 31) >>> 0;
     this.mode = 'ai'; this.mySlot = 0; this.myTeam = 0; this.level = level;
-    this.w = createWorld({ seed, players: [{ name: '你' }, { name: 'AI · ' + AI_LEVELS[level].name, isAI: true }] });
+    this.w = createWorld({ seed, bestOf, players: [{ name: '你' }, { name: 'AI · ' + AI_LEVELS[level].name, isAI: true }] });
     this.ai = createAI(level, 1, seed + 7);
     this.acc = 0; this.cur = snapshot(this.w); this.prev = this.cur; this.pending = [];
   }
@@ -60,7 +60,7 @@ class LocalSession {
 
 class RemoteSession {
   constructor(net, start) {
-    this.net = net; this.mode = 'pvp'; this.mySlot = start.slot; this.myTeam = start.team; this.code = start.code;
+    this.net = net; this.mode = 'pvp'; this.mySlot = start.slot; this.myTeam = start.team; this.code = start.code; this.bo = start.bo || 3;
     this.snaps = []; this.pending = []; this.sendAcc = 0; this.own = null; this.lastSample = null; this.closed = false;
     net.on(S2C.SNAP, m => this.onSnap(m));
   }
@@ -153,7 +153,7 @@ net.onStatus = s => { if (s === 'open') app.wsConnectedOnce = true; renderServer
 setInterval(renderServerStatus, 2000);
 net.on(S2C.PONG, () => renderServerStatus());
 net.on(S2C.QUEUED, () => setMM('queue'));
-net.on(S2C.ROOM, m => setMM('room', m.code));
+net.on(S2C.ROOM, m => setMM('room', m.code + (m.bo ? ' · BO' + m.bo : '')));
 net.on(S2C.CANCELLED, () => setMM(null));
 net.on(S2C.ERROR, m => { toast(m.msg); setMM(null); });
 net.on(S2C.START, m => { setMM(null); startSession(new RemoteSession(net, m)); toast('匹配成功！房间 ' + m.code); });
@@ -176,9 +176,14 @@ $('#ai-level').addEventListener('click', e => {
   app.level = b.dataset.lv;
   for (const x of $('#ai-level').children) x.classList.toggle('on', x === b);
 });
-$('#btn-ai').addEventListener('click', () => startSession(new LocalSession(app.level)));
+for (const id of ['#bo-ai', '#bo-net']) $(id).addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  app[id === '#bo-ai' ? 'boAi' : 'boNet'] = +b.dataset.bo;
+  for (const x of $(id).children) x.classList.toggle('on', x === b);
+});
+$('#btn-ai').addEventListener('click', () => startSession(new LocalSession(app.level, app.boAi || 3)));
 $('#btn-quick').addEventListener('click', () => { if (needNet()) net.send({ type: C2S.QUEUE, mode: '1v1' }); });
-$('#btn-create').addEventListener('click', () => { if (needNet()) net.send({ type: C2S.CREATE }); });
+$('#btn-create').addEventListener('click', () => { if (needNet()) net.send({ type: C2S.CREATE, bo: app.boNet || 3 }); });
 $('#btn-join').addEventListener('click', () => {
   const code = $('#room-code').value.trim().toUpperCase();
   if (!/^[A-Z0-9]{4}$/.test(code)) { toast('请输入 4 位房间码'); return; }
@@ -198,6 +203,7 @@ function startSession(s) {
   $('#debug').classList.add('collapsed');
   $('#dbg-cd').checked = false; $('#dbg-hit').checked = false; app.debug.hitbox = false;
   $('#hud-mode').textContent = s.mode === 'ai' ? '1v1 训练 · ' + AI_LEVELS[s.level].name : '1v1 在线 · ' + (s.code || '');
+  if (s.w || s.bo) $('#hud-mode').textContent += ' · BO' + (s.w ? s.w.match.bo : s.bo);
   renderServerStatus();
 }
 function backToLobby() {
@@ -436,6 +442,7 @@ function updateHUD(v) {
   else if (v.ph === 'augment') label = '强化选择';
   else if (v.ph === 'roundEnd') label = '回合结算';
   else label = '对局结束';
+  if (v.bo && v.ph !== 'prep') label = 'BO' + v.bo + ' · ' + my + ':' + op + ' · ' + label;
   const time = v.ph === 'round' ? fmtTime(v.pt) : v.ph === 'matchEnd' ? '--' : fmtTime(v.pt);
   const key = [my, op, label, time, v.ph].join('|');
   if (key === app.hudKey) return;

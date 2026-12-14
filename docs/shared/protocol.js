@@ -1,6 +1,6 @@
 // 网络协议与对局规则常量（服务端与客户端共用）
 export const PROTOCOL_VERSION = 1;
-export const GAME_VERSION = '1.5.0';
+export const GAME_VERSION = '1.6.0';
 
 /** 对局规则（全部可调） */
 export const RULES = {
@@ -11,7 +11,8 @@ export const RULES = {
   roundTime: 75,         // 每回合时长（秒）
   roundEndTime: 2.5,     // 回合结算展示（秒）
   augmentTime: 15,       // 回合间强化选择（秒）
-  roundsToWin: 2,        // BO3：先赢 2 回合
+  roundsToWin: 2,        // BO3：先赢 2 回合（默认）
+  bestOfOptions: [3, 5, 7],   // 可选赛制：BO3 / BO5 / BO7（先赢 2 / 3 / 4 回合）
   maxTies: 3,            // 平局回合上限（超过后按总伤害判胜）
   inputBuffer: 0.35,     // 操作缓冲（秒）
   augmentChoices: 3,     // 每次提供的强化数量
@@ -19,6 +20,8 @@ export const RULES = {
 };
 
 export const MODES = { DUEL: '1v1', TEAM: '3v3' };
+/** 赛制校验：非法值回退 BO3 */
+export const normBestOf = v => (RULES.bestOfOptions.includes(+v) ? +v : 3);
 
 /** 客户端 -> 服务端 */
 export const C2S = {

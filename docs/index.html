@@ -8,7 +8,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <title>崩塌角斗场 · Collapse Arena</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%230a0f1c' stroke='%2338bdf8' stroke-width='5'/%3E%3Cpath d='M18 46 46 18' stroke='%23f8fafc' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./style.css?v=mxn9lq2t">
+<link rel="stylesheet" href="./style.css?v=mxnamq0g">
 </head>
 <body>
 <canvas id="cv"></canvas>
@@ -42,7 +42,7 @@
   <div class="lobby-inner">
     <header class="brand">
       <h1>崩塌角斗场</h1>
-      <p>COLLAPSE ARENA · 无塔 · 无经济 · BO3 缩圈对决</p>
+      <p>COLLAPSE ARENA · 1v1 BO3/5/7 缩圈对决 · 3v3 双线经济</p>
     </header>
     <div id="srv" class="status wait"><i class="dot"></i><span>正在连接服务器…</span></div>
     <div class="modes">
@@ -50,6 +50,7 @@
         <div class="tag">1v1</div>
         <h2>AI 训练</h2>
         <p>与 AI 剑客对练，熟悉技能与地图。离线可玩，附调试面板。</p>
+        <div class="seg bo-seg" id="bo-ai"><button data-bo="3" class="on">BO3</button><button data-bo="5">BO5</button><button data-bo="7">BO7</button></div>
         <div class="seg" id="ai-level"><button data-lv="easy">入门</button><button data-lv="normal" class="on">标准</button><button data-lv="hard">进阶</button></div>
         <button class="btn primary" id="btn-ai">开始训练</button>
       </article>
@@ -58,6 +59,7 @@
         <h2>在线对决</h2>
         <p>真人实时对战，服务器权威判定。</p>
         <button class="btn primary" id="btn-quick">快速匹配</button>
+        <div class="seg bo-seg" id="bo-net" title="房间赛制（快速匹配固定 BO3）"><button data-bo="3" class="on">房间 BO3</button><button data-bo="5">BO5</button><button data-bo="7">BO7</button></div>
         <div class="row"><button class="btn" id="btn-create">创建房间</button><input id="room-code" maxlength="4" placeholder="房间码" autocomplete="off" autocapitalize="characters"><button class="btn" id="btn-join">加入</button></div>
         <div class="mm" id="mm"></div>
       </article>
@@ -68,12 +70,12 @@
         <div class="soon-badge">即将开放 · 敬请期待</div>
       </article>
     </div>
-    <footer>v1.5 · 1214-2044 · 持续更新中 · 横屏体验更佳 · 桌面：WASD 移动 / 鼠标瞄准 / J·Q·E·R 出招</footer>
+    <footer>v1.6 · 1214-2113 · 持续更新中 · 横屏体验更佳 · 桌面：WASD 移动 / 鼠标瞄准 / J·Q·E·R 出招</footer>
   </div>
 </section>
 
 <div id="rotate"><div><b>请横屏游玩</b><span>旋转设备以获得最佳体验</span></div></div>
 <div id="toast"></div>
-<script type="module" src="./main.js?v=mxn9lq2t"></script>
+<script type="module" src="./main.js?v=mxnamq0g"></script>
 </body>
 </html>

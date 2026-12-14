@@ -67,7 +67,7 @@ export function snapshot(w) {
   const m = w.match;
   return {
     t: w.tick, ph: m.phase, pt: r2(m.phaseT), rd: m.round, rt: r2(m.roundTime), wins: m.wins.slice(),
-    win: m.winner, lw: m.lastWinner, er: m.endReason, zr: Math.round(m.zoneR), mode: m.mode,
+    win: m.winner, lw: m.lastWinner, er: m.endReason, zr: Math.round(m.zoneR), mode: m.mode, bo: m.bo,
     rune: m.rune.state === 'active' ? { x: m.rune.x, y: m.rune.y } : null, rs: m.rune.state,
     pl: w.players.map(p => ({ s: p.slot, tm: p.teamId, n: p.name, h: p.heroId, pa: p.passiveId, sp: p.spellId, rd: p.ready, au: p.augments.slice(), of: p.offer.slice(), rr: p.rerolls, pk: p.picked, ai: p.isAI })),
     u: w.units.map(u => ({

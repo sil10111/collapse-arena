@@ -3,7 +3,7 @@ import { DT, TICK_RATE, emit } from './core.js';
 import { HEROES, DEFAULT_HERO } from '../config/heroes/index.js';
 import { SPELLS, DEFAULT_SPELL } from '../config/spells.js';
 import { AUGMENTS, AUGMENT_BY_ID, augmentsFor, isExclusive } from '../config/augments.js';
-import { RULES } from '../protocol.js';
+import { RULES, normBestOf } from '../protocol.js';
 import { applyStatus, recompute, addShield } from './statusSystem.js';
 import { hasAug } from './core.js';
 import { cleanupUnit } from './tuntian.js';
@@ -31,7 +31,7 @@ export function initMatch(w, opts = {}) {
   }));
   w.inputs = w.players.map(() => null);
   w.match = {
-    mode: opts.mode || '1v1', phase: 'prep', phaseT: RULES.prepTime, round: 0, roundTicks: 0, roundTime: 0,
+    mode: opts.mode || '1v1', bo: normBestOf(opts.bestOf), need: (normBestOf(opts.bestOf) + 1) / 2, phase: 'prep', phaseT: RULES.prepTime, round: 0, roundTicks: 0, roundTime: 0,
     wins: [0, 0], lastWinner: -1, winner: -1, endReason: '', ties: 0,
     zoneR: w.map.radius, rune: { state: 'pending', x: w.map.rune.x, y: w.map.rune.y },
   };
@@ -173,7 +173,7 @@ export function endRound(w, team, reason) {
   m.lastWinner = team;
   if (team >= 0) {
     m.wins[team]++;
-    if (m.wins[team] >= RULES.roundsToWin) { m.winner = team; m.endReason = reason; }
+    if (m.wins[team] >= (m.need || RULES.roundsToWin)) { m.winner = team; m.endReason = reason; }
   }
   m.phase = 'roundEnd'; m.phaseT = RULES.roundEndTime;
   for (const u of w.units) { u.cast = null; u.dash = null; cleanupUnit(w, u); }
@@ -213,6 +213,7 @@ export function startAugment(w) {
   for (const p of w.players) {
     p.picked = false;
     p.offer = rollOffer(w, p);
+    if (!p.offer.length) p.picked = true;        // 强化池耗尽：自动跳过
     p.rerolls = m.lastWinner >= 0 && p.teamId !== m.lastWinner ? RULES.loserRerolls : 0;
   }
   emit(w, { e: 'augment' });
