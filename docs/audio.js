@@ -171,6 +171,8 @@ export class AudioEngine {
     this.noise({ type: 'bandpass', f: 1900, q: 1.4, dur: 0.05, vol: 0.1 });
     this.tone({ f: 240, f2: 110, dur: 0.09, vol: 0.14 });
   }
+  // 3v3：金币
+  s_coin() { this.bell(1480, [1, 1.5], 0.12, 0.035, 0, 'triangle'); }
   // S1 瞬影突刺
   s_dash() {
     this.noise({ type: 'bandpass', f: 350, f2: 3200, q: 1.8, dur: 0.28, vol: 0.26 });

@@ -7,6 +7,7 @@ import { RULES } from '../protocol.js';
 import { castSpell } from './spells.js';
 import { SPELLS } from '../config/spells.js';
 import { fireArrow, stepLight, castAegis, aegisTick, aegisCheck, startLeap, fireBeam, splitDistOf, reachOf, cleanupArcher } from './shengshe.js';
+import { startRecall } from './lane.js';
 import { isRefineFull, refineTick, releaseBlast, cancelCharge, launchTongue, stepTongue, doSpit, flameTick, flameSteer, cleanupUnit, isSwallowed } from './tuntian.js';
 
 export const SLOTS = ['basic', 's1', 's2', 's3', 'sp'];
@@ -20,7 +21,7 @@ const passiveOf = u => heroOf(u).passives.find(p => p.id === u.passiveId) || nul
 // ---------------- 阶段 1：按序号消费输入 ----------------
 export function consumeInputs(w) {
   for (const u of w.units) {
-    if (u.dead) continue;
+    if (u.dead || u.npc) continue;
     const p = w.players[u.playerSlot];
     const inp = w.inputs[u.playerSlot];
     if (inp) {
@@ -35,6 +36,7 @@ export function consumeInputs(w) {
           const seq = act.seq | 0;
           if (seq <= p.lastSeq) continue;
           p.lastSeq = seq;
+          if (act.slot === 'rc') { startRecall(w, u); continue; }   // 3v3 回城
           if (!SLOTS.includes(act.slot)) continue;
           const ph = act.ph === 'down' || act.ph === 'up' || act.ph === 'cancel' ? act.ph : undefined;
           if (ph === 'up' || ph === 'cancel') { chargeSignal(w, u, act.slot, ph); continue; }
@@ -85,7 +87,8 @@ export function cooldownFor(u, slot, sk) {
   if (slot === 's1') cd = Math.max(0.5, cd - augVal(u, 'agility', 's1CdReduce') - augVal(u, 'roarMight', 'cdReduce'));
   if (slot === 's2') cd = Math.max(0.5, cd - augVal(u, 'stanceMaster', 'cdReduce') - augVal(u, 'nimbleTongue', 'cdReduce'));
   if (slot === 's3') cd = Math.max(0.5, cd - augVal(u, 'beamMaster', 'cdReduce'));
-  if (slot === 'basic' && u.aegis) cd /= 1 + heroOf(u).skills[0].atkSpeed;     // 圣盾未破：攻速 +35%
+  if (slot === 'basic' && u.aegis) cd /= 1 + heroOf(u).skills[0].atkSpeed;
+  if (slot === 'basic' && u.istat && u.istat.as) cd /= 1 + u.istat.as;           // 装备攻速     // 圣盾未破：攻速 +35%
   return cd;
 }
 
@@ -153,6 +156,7 @@ export function tickUnitTimers(w, u, dt) {
   let rate = 1;
   if (hasAug(u, 'desperate') && u.hp / u.maxHp < AUGMENT_BY_ID.desperate.hpThreshold) rate = 1 / (1 - AUGMENT_BY_ID.desperate.cdr);
   if (hasAug(u, 'quickCast')) rate *= 1 + AUGMENT_BY_ID.quickCast.rate;
+  if (u.istat && u.istat.cdr) rate *= 1 + u.istat.cdr;                    // 装备技能急速
   const fr = u.statuses.some(s => s.type === 'frenzy') ? 1 + SPELLS.frenzy.haste : 1;   // 狂暴：冷却加速
   for (const s of SLOTS) {
     if (s === 'basic') u.cds[s] = Math.max(0, u.cds[s] - dt * fr);
@@ -334,8 +338,10 @@ export function dealDamage(w, src, t, base, type, opt = {}) {
   if (t.flags.untargetable && !opt.bypass) { if (opt.kind !== 'dot' && opt.kind !== 'zone') emit(w, { e: 'immune', u: t.id, st: 'dmg' }); return 0; }
   let amt = Number.isFinite(base) ? base : 0;
   if (src) amt *= damageMultOf(w, src, t);
+  if (src && src.istat) amt *= 1 + (type === 'magic' ? src.istat.ap : type === 'phys' ? src.istat.ad : 0);   // 装备伤害
   if (type !== 'true') amt *= t.flags.damageTakenMult;
-  if (type === 'magic') amt *= 1 - clamp(t.resist || 0, 0, 0.9);      // 法术伤害：法抗减免
+  if (type === 'phys' && t.istat) amt *= 1 - t.istat.armor;            // 装备护甲
+  if (type === 'magic') amt *= 1 - clamp((t.resist || 0) + (t.istat ? t.istat.mr : 0), 0, 0.9);      // 法术伤害：法抗减免
   amt = Math.max(0, amt);
   let absorbed = 0;
   const sh = shieldTotal(t);
@@ -351,6 +357,11 @@ export function dealDamage(w, src, t, base, type, opt = {}) {
   t.lastDamagedAt = w.time;
   t.stillArmed = true;
   if (src) src.stats.dmg += amt + absorbed;
+  if (src && !src.npc && !t.npc && src.teamId !== t.teamId) { (t.hitBy || (t.hitBy = {}))[src.id] = w.time; src.heroAggroT = w.time; }   // 助攻 / 防御塔与小兵转火
+  if (src && !src.dead && amt > 0 && src.istat && src.istat.ls && opt.kind !== 'dot' && opt.kind !== 'zone') {   // 装备吸血
+    const before = src.hp; src.hp = Math.min(src.maxHp, src.hp + amt * src.istat.ls);
+    if (src.hp - before >= 3 && !t.npc) emit(w, { e: 'heal', u: src.id, a: Math.round(src.hp - before) });
+  }
   if (src && !src.dead && amt > 0 && opt.kind !== 'zone' && src.statuses.some(s => s.type === 'frenzy')) {   // 狂暴吸血
     let heal = amt * SPELLS.frenzy.lifesteal;
     if (hasAug(src, 'desperate')) heal *= AUGMENT_BY_ID.desperate.healMult;
@@ -362,8 +373,10 @@ export function dealDamage(w, src, t, base, type, opt = {}) {
     if (src.hp - before >= 1) emit(w, { e: 'heal', u: src.id, a: Math.round(src.hp - before) });
   }
   const k = opt.kind === 'zone' ? 'zone' : opt.kind === 'devour' ? 'devour' : opt.kind === 'dot' ? 'burn' : opt.slam ? 'slam' : opt.exec ? 'exec' : type === 'true' ? 'true' : type === 'magic' ? 'magic' : 'phys';
-  emit(w, { e: 'dmg', u: t.id, s: src ? src.id : 0, a: Math.round(amt), ab: Math.round(absorbed), k, x: Math.round(t.x), y: Math.round(t.y) });
+  if (!t.npc || (src && !src.npc)) emit(w, { e: 'dmg', u: t.id, s: src ? src.id : 0, a: Math.round(amt), ab: Math.round(absorbed), k, x: Math.round(t.x), y: Math.round(t.y) });   // 小兵/塔之间的伤害不广播
   if (t.hp <= 1e-6) { kill(w, t, src); return amt; }
+  if (t.istat && t.istat.guard && t.hp < t.maxHp * 0.3 && !(w.time - (t.guardAt ?? -99) < 30)) { t.guardAt = w.time; addShield(w, t, t.istat.guard, 3, 'itemGuard'); }
+  if (src && src.istat && src.istat.burn && opt.kind === 'basic') applyStatus(w, t, { type: 'dot', key: 'itemBurn', pct: src.istat.burn, dur: 2, src: src.id, quiet: true });
   if (src && src.teamId !== t.teamId && t.cast && t.cast.kind === 'counterStance' && !t.cast.countered && opt.kind !== 'zone' && opt.kind !== 'dot') {
     w.pending.push({ type: 'counter', uid: t.id, src: src.id });
   }
@@ -376,7 +389,9 @@ function kill(w, t, src) {
   cleanupArcher(t);
   t.statuses = []; t.shields = []; t.windStacks = 0;
   recompute(w, t);
-  emit(w, { e: 'death', u: t.id, s: src ? src.id : 0, x: Math.round(t.x), y: Math.round(t.y) });
+  if (t.npc) emit(w, { e: 'ndeath', k: t.mt || t.kind, tm: t.teamId, x: Math.round(t.x), y: Math.round(t.y) });
+  else emit(w, { e: 'death', u: t.id, s: src ? src.id : 0, x: Math.round(t.x), y: Math.round(t.y) });
+  if (w.fx.onKill) w.fx.onKill(w, t, src);
 }
 
 /** S1 突进路径命中 */

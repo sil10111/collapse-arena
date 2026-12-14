@@ -63,6 +63,7 @@ export function applyStatus(w, u, st) {
   const type = st.type;
   const f = u.flags;
   const quiet = !!st.quiet;
+  if (u.structure) return null;                                    // 防御塔 / 水晶：免疫一切状态
   if (type === 'slow' && hasStatus(u, 'sprint')) return null;     // 疾跑：免疫减速
   if (NEGATIVE.has(type)) {
     if (f.untargetable || hasStatus(u, 'cleanseGrace')) { if (!quiet) emit(w, { e: 'immune', u: u.id, st: type }); return null; }
@@ -182,6 +183,8 @@ export function recompute(w, u) {
   if (hasAug(u, 'ironWill')) tenacity += AUGMENT_BY_ID.ironWill.tenacity;
   if (hasAug(u, 'agility')) haste += AUGMENT_BY_ID.agility.speed;
   if (hasAug(u, 'fleetfoot')) haste += AUGMENT_BY_ID.fleetfoot.speed;
+  if (u.istat) { haste += u.istat.ms; tenacity += u.istat.ten; }       // 3v3 装备
+  if (u.invuln) untargetable = true;                                 // 受保护的建筑
   if (u.passiveId === 'windMomentum' && u.windStacks > 0) {
     const p = HEROES[u.heroId].passives.find(x => x.id === 'windMomentum');
     haste += u.windStacks * p.speedPerStack;

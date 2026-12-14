@@ -1,6 +1,6 @@
 // 网络协议与对局规则常量（服务端与客户端共用）
 export const PROTOCOL_VERSION = 1;
-export const GAME_VERSION = '1.6.0';
+export const GAME_VERSION = '1.7.0';
 
 /** 对局规则（全部可调） */
 export const RULES = {
@@ -27,6 +27,8 @@ export const normBestOf = v => (RULES.bestOfOptions.includes(+v) ? +v : 3);
 export const C2S = {
   HELLO: 'hello', PING: 'ping', QUEUE: 'queue', CANCEL: 'cancel', CREATE: 'create', JOIN: 'join',
   LEAVE: 'leave', PREP: 'prep', AUG_PICK: 'augPick', AUG_REROLL: 'augReroll', INPUT: 'input',
+  SHOP: 'shop',              // 3v3：{ op: 'buy'|'sell', id?, idx? }
+  START_ROOM: 'startRoom',   // 3v3 房主提前开始（空位由 AI 补齐）
 };
 /** 服务端 -> 客户端 */
 export const S2C = {

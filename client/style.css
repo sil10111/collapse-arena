@@ -36,6 +36,41 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .mode h2 { margin: 0; font-size: 20px; }
 .mode p { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); flex: 1; }
 .mode .tag { position: absolute; top: 14px; right: 14px; font-size: 11px; font-weight: 700; color: var(--ally); border: 1px solid rgba(56,189,248,.4); border-radius: 6px; padding: 1px 6px; }
+/* ---------- 3v3 ---------- */
+.tag.hot { color: var(--gold); border-color: rgba(251,191,36,.5); }
+#m-3v3 .btn + .btn { margin-top: 6px; }
+#m-3v3 .tip { display: block; margin-top: 6px; font-size: 11px; }
+.mm .btn.sm { padding: 3px 10px; font-size: 12px; margin-left: 4px; }
+#lane-hud { position: fixed; left: calc(8px + var(--sal)); top: calc(46px + var(--sat)); z-index: 6; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; pointer-events: none; }
+#lane-hud.hidden, #shop.hidden { display: none; }
+.gold-box { display: flex; align-items: center; gap: 5px; background: rgba(2,6,23,.6); border: 1px solid rgba(251,191,36,.45); border-radius: 999px; padding: 3px 10px 3px 6px; font-size: 14px; color: var(--gold); font-variant-numeric: tabular-nums; }
+.coin { width: 13px; height: 13px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fde68a, #f59e0b 60%, #b45309); box-shadow: 0 0 6px rgba(251,191,36,.6); }
+.lane-btn { pointer-events: auto; min-width: 58px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line); background: rgba(2,6,23,.62); color: var(--text); font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 4px; }
+.lane-btn small { font-size: 9px; color: var(--muted); font-weight: 400; }
+.lane-btn.ready { border-color: rgba(251,191,36,.75); color: var(--gold); box-shadow: 0 0 10px rgba(251,191,36,.25); }
+.lane-btn:disabled { opacity: .45; }
+.lane-btn.active { background: rgba(56,189,248,.2); border-color: var(--ally); }
+.respawn { pointer-events: none; font-size: 13px; color: #fda4af; background: rgba(2,6,23,.66); border: 1px solid rgba(251,113,133,.4); border-radius: 10px; padding: 5px 9px; }
+.respawn.hidden { display: none; }
+#shop { position: fixed; inset: calc(42px + var(--sat)) calc(8px + var(--sar)) calc(6px + var(--sab)) calc(78px + var(--sal)); z-index: 9; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 20px 60px rgba(0,0,0,.55); }
+.shop-h { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.shop-h b.g { color: var(--gold); margin-left: auto; font-variant-numeric: tabular-nums; }
+.shop-h .x { margin-left: 6px; padding: 3px 10px; }
+.shop-inv { display: flex; gap: 5px; align-items: center; font-size: 11px; color: var(--muted); }
+.inv-slot { width: 34px; height: 34px; border-radius: 8px; border: 1px dashed var(--line); display: flex; align-items: center; justify-content: center; font-size: 16px; position: relative; background: rgba(2,6,23,.45); color: var(--text); padding: 0; }
+.inv-slot.has { border-style: solid; border-color: rgba(251,191,36,.5); }
+.inv-slot em { position: absolute; bottom: -3px; right: -3px; font-style: normal; font-size: 8.5px; background: #7f1d1d; color: #fecaca; border-radius: 5px; padding: 0 3px; }
+.shop-grid { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 5px; align-content: start; }
+.icard { position: relative; text-align: left; border: 1px solid var(--line); background: rgba(15,23,42,.8); border-radius: 9px; padding: 5px 6px; display: grid; grid-template-columns: 26px 1fr; column-gap: 5px; color: var(--text); font-size: 10.5px; line-height: 1.25; }
+.icard i { grid-row: span 3; font-style: normal; font-size: 18px; width: 26px; height: 26px; border-radius: 7px; display: flex; align-items: center; justify-content: center; background: rgba(56,189,248,.12); color: var(--ally); }
+.icard.t2 i { background: rgba(251,191,36,.14); color: var(--gold); }
+.icard b { font-size: 11.5px; }
+.icard .pr { color: var(--gold); font-weight: 700; }
+.icard .st { color: var(--muted); font-size: 9.5px; grid-column: 2; }
+.icard.cant { opacity: .5; }
+.icard.rec::after { content: '推荐'; position: absolute; top: 3px; right: 4px; font-size: 9px; color: #052e16; background: #4ade80; border-radius: 4px; padding: 0 3px; font-weight: 700; }
+.shop-tip { font-size: 10.5px; color: var(--muted); }
+@media (min-width: 1000px) and (min-height: 600px) { #shop { right: auto; bottom: auto; width: 760px; max-height: 70vh; } .icard { font-size: 11.5px; } }
 .mode.soon { opacity: .72; border-style: dashed; cursor: pointer; }
 .mode.soon .tag { color: var(--muted); border-color: var(--line); }
 .soon-badge { text-align: center; font-size: 13px; font-weight: 700; color: var(--gold); border: 1px dashed rgba(251,191,36,.5); border-radius: 10px; padding: 9px; }

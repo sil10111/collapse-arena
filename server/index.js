@@ -7,6 +7,9 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { createWorld, tick, snapshot, drainEvents, setInput, TICK_RATE } from '../shared/engine/world.js';
 import { setPrep, pickAugment, rerollAugment, forfeit } from '../shared/engine/matchFlow.js';
+import { createAI, aiThink } from '../shared/engine/ai.js';
+import { buyItem, sellItem } from '../shared/engine/lane.js';
+import { HERO_LIST } from '../shared/config/heroes/index.js';
 import { C2S, S2C, ERRORS, RULES, PROTOCOL_VERSION, GAME_VERSION, normBestOf } from '../shared/protocol.js';
 
 const PORT = +(process.env.PORT || 3200);
@@ -72,9 +75,10 @@ function newCode() {
 }
 
 class Room {
-  constructor(code, host, bo = 3) { this.bo = normBestOf(bo); this.code = code; this.members = [host]; this.world = null; this.ended = false; this.endAt = 0; host.room = this; }
+  constructor(code, host, bo = 3, mode = '1v1') { this.mode = mode === '3v3' ? '3v3' : '1v1'; this.ais = []; this.bo = normBestOf(bo); this.code = code; this.members = [host]; this.world = null; this.ended = false; this.endAt = 0; host.room = this; }
   start() {
     const seed = (Math.random() * 2 ** 31) >>> 0;
+    if (this.mode === '3v3') return this.start3v3(seed);
     this.world = createWorld({ seed, bestOf: this.bo, players: this.members.map((c, i) => ({ name: c.name || ('玩家' + (i + 1)) })) });
     this.members.forEach((c, i) => {
       c.slot = i;
@@ -82,9 +86,25 @@ class Room {
     });
     this.lastSnap = -1;
   }
+  /** 3v3：真人按 0,3,1,4,2,5 交替入队，空位由 AI 补齐（英雄混搭） */
+  start3v3(seed) {
+    const order = [0, 3, 1, 4, 2, 5], humans = new Map();
+    this.members.forEach((c, i) => { c.slot = order[i]; humans.set(order[i], c); });
+    const players = Array.from({ length: 6 }, (_, s) => {
+      const c = humans.get(s);
+      return c ? { name: c.name || ('玩家' + (s + 1)), teamId: s < 3 ? 0 : 1 } : { name: 'AI · ' + (s + 1), teamId: s < 3 ? 0 : 1, isAI: true };
+    });
+    this.world = createWorld({ seed, mode: '3v3', players });
+    this.ais = [];
+    for (let s = 0; s < 6; s++) if (!humans.has(s)) this.ais.push(createAI('normal', s, seed + 31 * s, { heroId: HERO_LIST[s % HERO_LIST.length].id }));
+    for (const c of this.members) send(c.ws, { type: S2C.START, slot: c.slot, team: this.world.players[c.slot].teamId, code: this.code, mode: '3v3', seed, names: players.map(p => p.name) });
+    this.lastSnap = -1;
+  }
+  lobbyInfo() { for (const c of this.members) send(c.ws, { type: S2C.ROOM, code: this.code, mode: this.mode, bo: this.bo, n: this.members.length, host: c === this.members[0] }); }
   step() {
     const w = this.world;
     if (!w) return;
+    for (const ai of this.ais) setInput(w, ai.slot, aiThink(ai, w));
     tick(w);
     const snapIdx = Math.floor(w.tick * RULES.snapshotRate / TICK_RATE);
     if (snapIdx !== this.lastSnap) {
@@ -98,6 +118,16 @@ class Room {
     const idx = this.members.indexOf(client);
     if (idx < 0) return;
     client.room = null;
+    if (this.mode === '3v3') {                       // 3v3：离开者由 AI 接管；房间内无人则销毁
+      this.members.splice(idx, 1);
+      if (this.world && !this.ended && this.members.length) {
+        const p = this.world.players[client.slot]; p.isAI = true; p.name = 'AI · ' + (client.slot + 1);
+        this.ais.push(createAI('normal', client.slot, client.slot * 97 + 5, { heroId: p.heroId }));
+        this.ais[this.ais.length - 1].heroPicked = true;
+      }
+      if (!this.members.length) this.destroy(); else if (!this.world) this.lobbyInfo();
+      return;
+    }
     if (this.world && !this.ended) {
       forfeit(this.world, this.world.players[client.slot].teamId, reason);
       for (const c of this.members) if (c !== client) send(c.ws, { type: S2C.OPP_LEFT });
@@ -138,9 +168,9 @@ function handle(client, msg) {
       if (rooms.size >= MAX_ROOMS) return sendErr(ws, ERRORS.SERVER_FULL);
       const code = newCode();
       if (!code) return sendErr(ws, ERRORS.SERVER_FULL);
-      const room = new Room(code, client, normBestOf(msg.bo));
+      const room = new Room(code, client, normBestOf(msg.bo), msg.mode);
       rooms.set(code, room);
-      send(ws, { type: S2C.ROOM, code, bo: room.bo });
+      room.lobbyInfo();
       break;
     }
     case C2S.JOIN: {
@@ -149,13 +179,20 @@ function handle(client, msg) {
       const room = rooms.get(code);
       if (!room || room.world) return sendErr(ws, ERRORS.ROOM_NOT_FOUND);
       if (room.members.includes(client)) return;
-      if (room.members.length >= 2) return sendErr(ws, ERRORS.ROOM_FULL);
+      if (room.members.length >= (room.mode === '3v3' ? 6 : 2)) return sendErr(ws, ERRORS.ROOM_FULL);
       leaveAll(client);
       room.members.push(client); client.room = room;
-      room.start();
+      if (room.mode === '3v3') { room.lobbyInfo(); if (room.members.length >= 6) room.start(); }
+      else room.start();
       break;
     }
     case C2S.LEAVE: leaveAll(client); break;
+    case C2S.START_ROOM: { const r = client.room; if (r && r.mode === '3v3' && !r.world && r.members[0] === client) r.start(); break; }
+    case C2S.SHOP: {
+      const w = client.room?.world; if (!w || w.match.mode !== '3v3') break;
+      if (msg.op === 'buy') buyItem(w, client.slot, String(msg.id)); else if (msg.op === 'sell') sellItem(w, client.slot, msg.idx | 0);
+      break;
+    }
     case C2S.PREP: if (client.room?.world) setPrep(client.room.world, client.slot, { heroId: msg.heroId, passiveId: msg.passiveId, spellId: msg.spellId, ready: msg.ready }); break;
     case C2S.AUG_PICK: if (client.room?.world) pickAugment(client.room.world, client.slot, String(msg.id)); break;
     case C2S.AUG_REROLL: if (client.room?.world) rerollAugment(client.room.world, client.slot); break;

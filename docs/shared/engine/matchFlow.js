@@ -7,6 +7,8 @@ import { RULES, normBestOf } from '../protocol.js';
 import { applyStatus, recompute, addShield } from './statusSystem.js';
 import { hasAug } from './core.js';
 import { cleanupUnit } from './tuntian.js';
+import { initLane, applyItems } from './lane.js';
+import { ECONOMY } from '../config/economy.js';
 
 export function safeRadius(map, t) {
   for (const p of map.shrink) {
@@ -28,6 +30,7 @@ export function initMatch(w, opts = {}) {
     slot: i, teamId: d.teamId ?? (i % 2), name: d.name || ('玩家' + (i + 1)), isAI: !!d.isAI,
     heroId: d.heroId || DEFAULT_HERO, passiveId: d.passiveId || null, spellId: SPELLS[d.spellId] ? d.spellId : DEFAULT_SPELL, ready: false,
     augments: [], offer: [], rerolls: 0, picked: false, lastSeq: 0,
+    gold: opts.mode === '3v3' ? ECONOMY.startGold : 0, items: [], k: 0, d: 0, a: 0,
   }));
   w.inputs = w.players.map(() => null);
   w.match = {
@@ -54,7 +57,7 @@ export function createUnit(w, p, spawn) {
   const fort = p.augments.includes('fortitude') ? AUGMENT_BY_ID.fortitude.maxHpPct : 0;
   const maxHp = h.stats.maxHp * (1 + fort);
   const u = {
-    id: w.nextId++, playerSlot: p.slot, teamId: p.teamId, heroId: p.heroId, passiveId: p.passiveId, spellId: p.spellId,
+    id: w.nextId++, kind: 'hero', baseMaxHp: maxHp, playerSlot: p.slot, teamId: p.teamId, heroId: p.heroId, passiveId: p.passiveId, spellId: p.spellId,
     augments: p.augments.slice(), x: spawn.x, y: spawn.y, facing: spawn.x <= 0 ? 0 : Math.PI,
     radius: h.stats.radius, maxHp, hp: maxHp, baseSpeed: h.stats.moveSpeed, baseTenacity: h.stats.tenacity,
     statuses: [], shields: [], flags: {}, cds: { basic: 0, s1: 0, s2: 0, s3: 0, sp: 0 }, cdMax: { basic: 1, s1: 1, s2: 1, s3: 1, sp: SPELLS[p.spellId] ? SPELLS[p.spellId].cd : 22 },
@@ -84,6 +87,7 @@ export function startRound(w) {
   }
   m.roundTicks = 0; m.roundTime = 0;
   m.zoneR = w.map.radius;
+  if (m.mode === '3v3') { initLane(w); for (const p of w.players) applyItems(w, p); }
   m.rune = { state: 'pending', x: w.map.rune.x, y: w.map.rune.y };
   m.phase = 'countdown'; m.phaseT = RULES.countdown;
   emit(w, { e: 'roundStart', rd: m.round });
@@ -106,7 +110,7 @@ export function updatePhase(w) {
       }
       break;
     case 'countdown':
-      if (m.phaseT <= 0) { m.phase = 'round'; m.phaseT = RULES.roundTime; emit(w, { e: 'fight', rd: m.round }); }
+      if (m.phaseT <= 0) { m.phase = 'round'; m.phaseT = m.mode === '3v3' ? ECONOMY.timeLimit : RULES.roundTime; emit(w, { e: 'fight', rd: m.round }); }
       break;
     case 'roundEnd':
       if (m.phaseT <= 0) {

@@ -1,6 +1,7 @@
 // 纯几何矢量渲染（Canvas 2D，俯视视角，无任何贴图）
 import { HEROES } from '../shared/config/heroes/index.js';
 import { MAPS } from '../shared/config/maps.js';
+import { LANE } from '../shared/config/lane.js';
 
 const C = {
   bg: '#0a0f1c', floor: '#111a2c', floor2: '#0e1626', line: 'rgba(148,163,184,0.10)', wall: '#334155',
@@ -50,28 +51,38 @@ export class Renderer {
     const { state, me, t, aim, debug } = v;
     const ctx = this.ctx;
     const myU = state.u.find(u => u.id === me.unitId);
+    const lane = state.mode === '3v3';
+    this.myTeamDraw = me.team;
+    this.cam.s = lane ? this.baseScale * 0.8 : this.baseScale;
     if (myU) {
-      this.cam.x += (myU.x - this.cam.x) * 0.18; this.cam.y += (myU.y - this.cam.y) * 0.18;
-      if (Math.hypot(myU.x - this.cam.x, myU.y - this.cam.y) > 600) { this.cam.x = myU.x; this.cam.y = myU.y; }
+      const k = lane ? 0.14 : 0.18;
+      this.cam.x += (myU.x - this.cam.x) * k; this.cam.y += (myU.y - this.cam.y) * k;
+      if (Math.hypot(myU.x - this.cam.x, myU.y - this.cam.y) > (lane ? 900 : 600)) { this.cam.x = myU.x; this.cam.y = myU.y; }
     }
-    this.cam.s = this.baseScale;
+    if (lane) {                           // 3v3：平滑跟随 + 限制在地图范围内
+      const R = MAPS.twinLanes.rect, vw = this.w / 2 / this.cam.s, vh = this.h / 2 / this.cam.s;
+      this.cam.x = vw >= R.hw + 60 ? 0 : Math.max(-R.hw - 60 + vw, Math.min(R.hw + 60 - vw, this.cam.x));
+      this.cam.y = vh >= R.hh + 60 ? 0 : Math.max(-R.hh - 60 + vh, Math.min(R.hh + 60 - vh, this.cam.y));
+    }
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.fillStyle = C.bg; ctx.fillRect(0, 0, this.w, this.h);
     if (this.shake > 0.3) {
       ctx.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake);
       this.shake *= 0.82;
     } else this.shake = 0;
-    this.drawArena(state, t, false);
+    if (lane) { this.drawLane(state, t); this.drawStructures(state, me, t); } else this.drawArena(state, t, false);
     for (const u of state.u) if (!u.dead) { this.drawTelegraph(u, me, t); this.drawAura(u, me, t); }
     if (aim && myU && !myU.dead) this.drawAimPreview(myU, aim);
     for (const u of state.u) if (!u.dead && u.lt) this.drawLatch(u, state, me, t);
     for (const p of state.pr) this.drawProjectile(p, me, state, t);
     this.drawTrails(state, t);
-    const sorted = state.u.filter(u => !u.dv).sort((a, b) => a.y - b.y);
+    const sorted = state.u.filter(u => !u.dv && !(lane && u.dead)).sort((a, b) => a.y - b.y);
+    if (lane) this.drawMinions(state, me, t);
     for (const u of sorted) this.drawUnit(u, me, t, state);
     this.drawFx(t);
-    for (const u of sorted) if (!u.dead) this.drawOverhead(u, me, t, state);
+    for (const u of sorted) if (!u.dead) { this.drawOverhead(u, me, t, state); if (u.rc) this.drawRecall(u, t); }
     this.drawNums(t);
+    if (lane) this.drawMinimap(state, me, t);
     if (debug) this.drawDebug(state);
     if (myU) { const s = this.ws(myU.x, myU.y); this.heroScreen = s; }
   }
@@ -141,6 +152,148 @@ export class Renderer {
     } else if (!idle && st.rs === 'pending' && st.rt > 13 && st.rt < 18) {
       ctx.fillStyle = 'rgba(251,191,36,0.7)'; ctx.font = `700 ${Math.round(13)}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText('符文 ' + Math.ceil(18 - st.rt), c.x, c.y);
+    }
+  }
+
+  // ---------------- 3v3 双线战场 ----------------
+  drawLane(st, t) {
+    const ctx = this.ctx, map = MAPS.twinLanes, s = this.cam.s, R = map.rect;
+    const a = this.ws(-R.hw, -R.hh), b = this.ws(R.hw, R.hh);
+    ctx.fillStyle = '#070b15'; ctx.fillRect(a.x - 14 * s, a.y - 14 * s, b.x - a.x + 28 * s, b.y - a.y + 28 * s);
+    const g = ctx.createLinearGradient(a.x, 0, b.x, 0);
+    g.addColorStop(0, '#10233a'); g.addColorStop(0.5, '#121b2d'); g.addColorStop(1, '#2a1424');
+    ctx.fillStyle = g; ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
+    // 野区（中间带）
+    const j0 = this.ws(-1340, -330), j1 = this.ws(1340, 330);
+    ctx.fillStyle = 'rgba(2,6,23,0.28)'; ctx.fillRect(j0.x, j0.y, j1.x - j0.x, j1.y - j0.y);
+    // 兵线道路
+    for (const lane of ['top', 'bot']) {
+      const path = LANE.paths[lane];
+      ctx.beginPath();
+      path.forEach((p, i) => { const q = this.ws(p.x, p.y); if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); });
+      const q0 = this.ws(-LANE.paths[lane][0].x, LANE.paths[lane][0].y); ctx.lineTo(q0.x, q0.y);
+      ctx.strokeStyle = 'rgba(148,163,184,0.09)'; ctx.lineWidth = 230 * s; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
+      ctx.setLineDash([10 * s, 18 * s]); ctx.strokeStyle = 'rgba(148,163,184,0.16)'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
+    }
+    ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+    // 中线
+    const m0 = this.ws(0, -R.hh), m1 = this.ws(0, R.hh);
+    ctx.strokeStyle = 'rgba(148,163,184,0.10)'; ctx.lineWidth = 1; ctx.setLineDash([6, 10]); ctx.beginPath(); ctx.moveTo(m0.x, m0.y); ctx.lineTo(m1.x, m1.y); ctx.stroke(); ctx.setLineDash([]);
+    // 泉水
+    for (const tm of [0, 1]) {
+      const f = this.ws(LANE.fountain.x * (tm === 0 ? 1 : -1), 0), col = tm === this.myTeamDraw ? C.ally : C.enemy;
+      ctx.beginPath(); ctx.arc(f.x, f.y, 380 * s, 0, TAU); ctx.fillStyle = hexA(col, 0.07); ctx.fill();
+      ctx.strokeStyle = hexA(col, 0.35); ctx.lineWidth = 2; ctx.setLineDash([8, 8]); ctx.lineDashOffset = -t * 0.02; ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(f.x, f.y, 70 * s, 0, TAU); ctx.fillStyle = hexA(col, 0.18 + 0.06 * Math.sin(t * 0.004)); ctx.fill();
+      ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(t * 0.0008); ctx.strokeStyle = hexA(col, 0.7); ctx.lineWidth = 2; this.diamond(0, 0, 34 * s); ctx.stroke(); ctx.restore();
+      ctx.fillStyle = hexA(col, 0.8); ctx.font = '700 11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(tm === this.myTeamDraw ? '泉水 · 商店' : '敌方泉水', f.x, f.y + 100 * s);
+    }
+    // 外墙
+    ctx.strokeStyle = C.wall; ctx.lineWidth = 6 * Math.max(0.6, s); ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+    // 岩壁
+    const vx0 = -40, vy0 = -40, vx1 = this.w + 40, vy1 = this.h + 40;
+    for (const p of map.pillars) {
+      const q = this.ws(p.x, p.y), r = p.r * s;
+      if (q.x < vx0 - r || q.x > vx1 + r || q.y < vy0 - r || q.y > vy1 + r) continue;
+      ctx.beginPath(); ctx.arc(q.x + 3 * s, q.y + 5 * s, r, 0, TAU); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
+      ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, TAU); ctx.fillStyle = C.pillar; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = C.pillarRim; ctx.stroke();
+      ctx.beginPath(); ctx.arc(q.x, q.y, r * 0.5, 0, TAU); ctx.strokeStyle = 'rgba(148,163,184,0.2)'; ctx.lineWidth = 1; ctx.stroke();
+    }
+  }
+  drawStructures(st, me, t) {
+    const ctx = this.ctx, s = this.cam.s;
+    for (const n of st.n || []) {
+      if (n[1] < 3) continue;
+      const [id, k, tm, x, y, hp, mhp, tg, atk, inv] = n;
+      const p = this.ws(x, y), col = tm === me.team ? C.ally : C.enemy, crystal = k === 4;
+      const r = (crystal ? 60 : 42) * s;
+      if (p.x < -200 || p.x > this.w + 200 || p.y < -200 || p.y > this.h + 200) continue;
+      // 射程圈（敌方塔更醒目）
+      const range = (crystal ? LANE.crystalStats.range : LANE.tower.range) * s;
+      ctx.beginPath(); ctx.arc(p.x, p.y, range, 0, TAU); ctx.strokeStyle = hexA(col, tm === me.team ? 0.08 : 0.22); ctx.lineWidth = 1.5; ctx.setLineDash([5, 9]); ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(p.x + 4 * s, p.y + 7 * s, r, 0, TAU); ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fill();
+      if (crystal) {
+        ctx.save(); ctx.translate(p.x, p.y);
+        ctx.fillStyle = hexA(col, 0.22); this.diamond(0, 0, r * 1.25); ctx.fill();
+        ctx.rotate(t * 0.0006); ctx.strokeStyle = col; ctx.lineWidth = 3; this.diamond(0, 0, r); ctx.stroke();
+        ctx.fillStyle = hexA(col, 0.75); this.diamond(0, 0, r * 0.45); ctx.fill(); ctx.restore();
+      } else {
+        ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, TAU); ctx.fillStyle = '#1e293b'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(p.x, p.y - r * 1.6); ctx.lineTo(p.x + r * 0.55, p.y - r * 0.2); ctx.lineTo(p.x - r * 0.55, p.y - r * 0.2); ctx.closePath(); ctx.fillStyle = hexA(col, 0.85); ctx.fill();
+        ctx.beginPath(); ctx.arc(p.x, p.y - r * 1.6, 6 * s + (atk >= 0 ? 4 * atk * s : 0), 0, TAU); ctx.fillStyle = atk >= 0 ? '#fde68a' : hexA(col, 0.9); ctx.fill();
+      }
+      if (inv) { ctx.beginPath(); ctx.arc(p.x, p.y, r + 8 * s, 0, TAU); ctx.strokeStyle = 'rgba(226,232,240,0.45)'; ctx.lineWidth = 2; ctx.setLineDash([3, 5]); ctx.stroke(); ctx.setLineDash([]); }
+      // 攻击前摇：瞄准线
+      if (atk >= 0 && tg) {
+        const tu = st.u.find(u => u.id === tg) || null, tn = tu ? null : (st.n || []).find(o => o[0] === tg);
+        const tx = tu ? tu.x : tn ? tn[3] : null, ty = tu ? tu.y : tn ? tn[4] : null;
+        if (tx !== null) {
+          const q = this.ws(tx, ty), hero = !!tu;
+          ctx.strokeStyle = hexA(hero ? '#f87171' : '#fde68a', 0.25 + 0.6 * atk); ctx.lineWidth = hero ? 2 + 3 * atk : 1.5;
+          ctx.beginPath(); ctx.moveTo(p.x, p.y - r * 1.6); ctx.lineTo(q.x, q.y); ctx.stroke();
+        }
+      }
+      this.npcBar(p.x, p.y - r * (crystal ? 1.5 : 2.0) - 8, crystal ? 74 : 58, 6, hp / mhp, col);
+    }
+  }
+  npcBar(cx, y, w, h, f, col) {
+    const ctx = this.ctx;
+    ctx.fillStyle = 'rgba(2,6,23,0.8)'; ctx.fillRect(cx - w / 2 - 1, y - 1, w + 2, h + 2);
+    ctx.fillStyle = col; ctx.fillRect(cx - w / 2, y, w * Math.max(0, Math.min(1, f)), h);
+  }
+  drawMinions(st, me, t) {
+    const ctx = this.ctx, s = this.cam.s;
+    for (const n of st.n || []) {
+      if (n[1] >= 3) continue;
+      const [id, k, tm, x, y, hp, mhp, tg, atk] = n;
+      const p = this.ws(x, y);
+      if (p.x < -40 || p.x > this.w + 40 || p.y < -40 || p.y > this.h + 40) continue;
+      const col = tm === me.team ? C.ally : C.enemy, r = [18, 16, 24][k] * s;
+      const ang = tm === 0 ? 0 : Math.PI;
+      ctx.save(); ctx.translate(p.x, p.y);
+      ctx.fillStyle = hexA(col, 0.85); ctx.strokeStyle = 'rgba(2,6,23,0.9)'; ctx.lineWidth = 1.5;
+      if (k === 0) { ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill(); ctx.stroke(); }
+      else if (k === 1) { ctx.rotate(ang); ctx.beginPath(); ctx.moveTo(r * 1.2, 0); ctx.lineTo(-r * 0.8, r * 0.9); ctx.lineTo(-r * 0.8, -r * 0.9); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+      else { ctx.fillRect(-r, -r * 0.8, r * 2, r * 1.6); ctx.strokeRect(-r, -r * 0.8, r * 2, r * 1.6); ctx.fillStyle = 'rgba(2,6,23,0.6)'; ctx.fillRect(-r * 0.3, -r * 0.3, r * 1.4, r * 0.6); }
+      ctx.restore();
+      if (atk >= 0 && tg && k > 0) {     // 远程/攻城：弹道示意
+        const tu = st.u.find(u => u.id === tg), tn = tu ? null : (st.n || []).find(o => o[0] === tg);
+        if (tu || tn) { const q = this.ws(tu ? tu.x : tn[3], tu ? tu.y : tn[4]); const f = Math.min(1, atk); ctx.beginPath(); ctx.arc(p.x + (q.x - p.x) * f, p.y + (q.y - p.y) * f, (k === 2 ? 5 : 3) * Math.max(0.7, s), 0, TAU); ctx.fillStyle = k === 2 ? '#fb923c' : hexA(col, 0.95); ctx.fill(); }
+      }
+      if (hp < mhp) this.npcBar(p.x, p.y - r - 7, k === 2 ? 34 : 24, 3, hp / mhp, col);
+    }
+  }
+  drawRecall(u, t) {
+    const ctx = this.ctx, s = this.cam.s, p = this.ws(u.x, u.y);
+    ctx.beginPath(); ctx.arc(p.x, p.y, (u.r + 16) * s, -Math.PI / 2, -Math.PI / 2 + TAU * u.rc); ctx.strokeStyle = '#93c5fd'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.beginPath(); ctx.arc(p.x, p.y, (u.r + 16) * s * (1 - (t * 0.001 % 1) * 0.4), 0, TAU); ctx.strokeStyle = 'rgba(147,197,253,0.35)'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  /** 小地图：右上角，不遮挡主要视野 */
+  drawMinimap(st, me, t) {
+    const ctx = this.ctx, R = MAPS.twinLanes.rect;
+    const W = Math.round(Math.min(170, Math.max(120, this.w * 0.17))), H = Math.round(W * R.hh / R.hw);
+    const x0 = this.w - W - 10, y0 = 46;
+    const mx = x => x0 + (x + R.hw) / (2 * R.hw) * W, my = y => y0 + (y + R.hh) / (2 * R.hh) * H;
+    ctx.fillStyle = 'rgba(2,6,23,0.72)'; ctx.fillRect(x0 - 2, y0 - 2, W + 4, H + 4);
+    ctx.strokeStyle = 'rgba(148,163,184,0.45)'; ctx.lineWidth = 1; ctx.strokeRect(x0 - 2, y0 - 2, W + 4, H + 4);
+    ctx.strokeStyle = 'rgba(148,163,184,0.25)'; ctx.lineWidth = 3;
+    for (const lane of ['top', 'bot']) { ctx.beginPath(); LANE.paths[lane].forEach((p, i) => (i ? ctx.lineTo(mx(p.x), my(p.y)) : ctx.moveTo(mx(p.x), my(p.y)))); ctx.stroke(); }
+    // 视野框
+    const vw = this.w / 2 / this.cam.s, vh = this.h / 2 / this.cam.s;
+    ctx.strokeStyle = 'rgba(248,250,252,0.5)'; ctx.lineWidth = 1; ctx.strokeRect(mx(this.cam.x - vw), my(this.cam.y - vh), vw / R.hw * W, vh / R.hh * H);
+    for (const n of st.n || []) {
+      const col = n[2] === me.team ? C.ally : C.enemy;
+      ctx.fillStyle = col;
+      if (n[1] >= 3) { const z = n[1] === 4 ? 4 : 3; ctx.fillRect(mx(n[3]) - z, my(n[4]) - z, z * 2, z * 2); }
+      else ctx.fillRect(mx(n[3]) - 1, my(n[4]) - 1, 2, 2);
+    }
+    for (const u of st.u) {
+      if (u.dead) continue;
+      ctx.beginPath(); ctx.arc(mx(u.x), my(u.y), u.id === me.unitId ? 4 : 3, 0, TAU);
+      ctx.fillStyle = u.tm === me.team ? C.ally : C.enemy; ctx.fill();
+      if (u.id === me.unitId) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke(); }
     }
   }
 
@@ -647,6 +800,11 @@ export class Renderer {
         ctx.lineCap = 'round';
         for (const [lw, a, c2] of [[W * 1.5, 0.18, '#fde68a'], [W, 0.45, '#fbbf24'], [W * 0.45, 0.85, '#fef3c7'], [W * 0.15, 1, '#ffffff']]) { ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.strokeStyle = hexA(c2, a * (1 - k)); ctx.lineWidth = Math.max(1, lw); ctx.stroke(); }
         ctx.lineCap = 'butt';
+      } else if (f.type === 'tshot') {   // 防御塔射击
+        const p0 = this.ws(f.x0, f.y0), p1 = this.ws(f.x1, f.y1);
+        ctx.strokeStyle = hexA(f.h ? '#f87171' : '#fde68a', 1 - k); ctx.lineWidth = (f.h ? 5 : 3) * (1 - k * 0.5); ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke(); ctx.lineCap = 'butt';
+        ctx.beginPath(); ctx.arc(p1.x, p1.y, (10 + 20 * k) * s, 0, TAU); ctx.strokeStyle = hexA('#fde68a', 1 - k); ctx.lineWidth = 2; ctx.stroke();
       } else if (f.type === 'flash') {
         ctx.beginPath(); ctx.arc(p.x, p.y, f.r * s, 0, TAU); ctx.fillStyle = hexA(f.col, 0.35 * (1 - k)); ctx.fill();
       }

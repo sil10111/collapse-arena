@@ -13,6 +13,10 @@ import { Net, resolveServerUrl } from './net.js';
 import { Controls } from './controls.js';
 import { Renderer, COLORS } from './render.js';
 import { audio } from './audio.js';
+import { buyItem, sellItem } from './shared/engine/lane.js';
+import { ITEMS, ITEM_BY_ID, RECOMMENDED, MAX_ITEMS, priceFor, fmtStat } from './shared/config/items.js';
+import { ECONOMY } from './shared/config/economy.js';
+import { LANE } from './shared/config/lane.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -25,7 +29,9 @@ function interp(a, b, t) {
   t = Math.max(0, Math.min(1, t));
   const am = new Map(a.u.map(u => [u.id, u]));
   const pm = new Map(a.pr.map(p => [p.id, p]));
+  const nm = a.n ? new Map(a.n.map(n => [n[0], n])) : null;
   return { ...b,
+    ...(b.n && nm ? { n: b.n.map(nb => { const na = nm.get(nb[0]); if (!na || nb[1] >= 3) return nb; const c = nb.slice(); c[3] = na[3] + (nb[3] - na[3]) * t; c[4] = na[4] + (nb[4] - na[4]) * t; return c; }) } : null),
     u: b.u.map(ub => { const ua = am.get(ub.id); if (!ua || Math.hypot(ub.x - ua.x, ub.y - ua.y) > 260) return ub; return { ...ub, x: ua.x + (ub.x - ua.x) * t, y: ua.y + (ub.y - ua.y) * t, f: lerpAngle(ua.f, ub.f, t) }; }),
     pr: b.pr.map(pb => { const pa = pm.get(pb.id); return pa ? { ...pb, x: pa.x + (pb.x - pa.x) * t, y: pa.y + (pb.y - pa.y) * t } : pb; }),
   };
@@ -33,18 +39,27 @@ function interp(a, b, t) {
 
 // ---------------- 会话 ----------------
 class LocalSession {
-  constructor(level, bestOf = 3) {
+  constructor(level, bestOf = 3, lane = false) {
     const seed = (Math.random() * 2 ** 31) >>> 0;
-    this.mode = 'ai'; this.mySlot = 0; this.myTeam = 0; this.level = level;
-    this.w = createWorld({ seed, bestOf, players: [{ name: '你' }, { name: 'AI · ' + AI_LEVELS[level].name, isAI: true }] });
-    this.ai = createAI(level, 1, seed + 7);
+    this.mode = 'ai'; this.mySlot = 0; this.myTeam = 0; this.level = level; this.bestOf = bestOf; this.lane = lane;
+    if (lane) {
+      // 3v3：你 + 2 名 AI 队友 vs 3 名 AI；AI 队友自动选择与你不同的英雄
+      const players = Array.from({ length: 6 }, (_, s) => s === 0 ? { name: '你', teamId: 0 } : { name: (s < 3 ? '队友' : '敌方') + ' · AI', teamId: s < 3 ? 0 : 1, isAI: true });
+      this.w = createWorld({ seed, mode: '3v3', players });
+      this.ais = [1, 2, 3, 4, 5].map(s => createAI(level, s, seed + 7 * s, { heroId: HERO_LIST[(s + (s < 3 ? 0 : 1)) % HERO_LIST.length].id }));
+      this.ai = this.ais[0];
+    } else {
+      this.w = createWorld({ seed, bestOf, players: [{ name: '你' }, { name: 'AI · ' + AI_LEVELS[level].name, isAI: true }] });
+      this.ai = createAI(level, 1, seed + 7);
+      this.ais = [this.ai];
+    }
     this.acc = 0; this.cur = snapshot(this.w); this.prev = this.cur; this.pending = [];
   }
   update(dt, ctl) { this.acc += Math.min(dt, 0.1); while (this.acc >= DT) { this.acc -= DT; this.step(ctl); } }
   step(ctl) {
     const s = ctl.sample();
     setInput(this.w, 0, { ...s, acts: ctl.takeActs() });
-    setInput(this.w, 1, aiThink(this.ai, this.w));
+    for (const ai of this.ais) setInput(this.w, ai.slot, aiThink(ai, this.w));
     tick(this.w);
     this.prev = this.cur; this.cur = snapshot(this.w);
     for (const e of drainEvents(this.w)) this.pending.push(e);
@@ -52,7 +67,16 @@ class LocalSession {
   view() { return interp(this.prev, this.cur, this.acc / DT); }
   takeEvents() { const e = this.pending; this.pending = []; return e; }
   refresh() { this.cur = snapshot(this.w); this.prev = this.cur; }
-  prep(passiveId, ready, spellId, heroId) { setPrep(this.w, 0, { heroId: heroId || DEFAULT_HERO, passiveId, spellId, ready }); this.refresh(); }
+  prep(passiveId, ready, spellId, heroId) {
+    setPrep(this.w, 0, { heroId: heroId || DEFAULT_HERO, passiveId, spellId, ready });
+    if (this.lane) {                       // 队友 AI：与你的英雄互补
+      const others = HERO_LIST.map(h => h.id).filter(id => id !== this.w.players[0].heroId);
+      [1, 2].forEach((s, i) => { if (this.w.players[s].heroId !== others[i]) setPrep(this.w, s, { heroId: others[i] }); });
+    }
+    this.refresh();
+  }
+  shop(op, arg) { if (op === 'buy') buyItem(this.w, 0, arg); else sellItem(this.w, 0, arg); this.refresh(); }
+  recall() { app.ctl.acts.push({ slot: 'rc', ax: 0, ay: 0, seq: app.ctl.seq++ }); }
   pick(id) { pickAugment(this.w, 0, id); this.refresh(); }
   reroll() { rerollAugment(this.w, 0); this.refresh(); }
   close() {}
@@ -60,7 +84,7 @@ class LocalSession {
 
 class RemoteSession {
   constructor(net, start) {
-    this.net = net; this.mode = 'pvp'; this.mySlot = start.slot; this.myTeam = start.team; this.code = start.code; this.bo = start.bo || 3;
+    this.net = net; this.mode = 'pvp'; this.mySlot = start.slot; this.myTeam = start.team; this.code = start.code; this.bo = start.bo || 3; this.lane = start.mode === '3v3';
     this.snaps = []; this.pending = []; this.sendAcc = 0; this.own = null; this.lastSample = null; this.closed = false;
     net.on(S2C.SNAP, m => this.onSnap(m));
   }
@@ -98,7 +122,7 @@ class RemoteSession {
       if (lu.cmv && !lu.c && !lu.mv && mv && latest.ph === 'round') {
         const ext = Math.min(0.12, (now - latest.recv) / 1000 + this.net.rtt / 2000);
         const tmp = { x: tx + mv.mx * lu.ms * ext, y: ty + mv.my * lu.ms * ext, radius: lu.r };
-        resolveStatic(MAPS.shatterRing, tmp); tx = tmp.x; ty = tmp.y;
+        resolveStatic(this.lane ? MAPS.twinLanes : MAPS.shatterRing, tmp); tx = tmp.x; ty = tmp.y;
       }
       if (!this.own || this.own.id !== lu.id || Math.hypot(tx - this.own.x, ty - this.own.y) > 180) this.own = { id: lu.id, x: tx, y: ty };
       else { const k = lu.mv ? 0.55 : 0.32; this.own.x += (tx - this.own.x) * k; this.own.y += (ty - this.own.y) * k; }
@@ -108,6 +132,8 @@ class RemoteSession {
   }
   takeEvents() { const e = this.pending; this.pending = []; return e; }
   prep(passiveId, ready, spellId, heroId) { this.net.send({ type: C2S.PREP, heroId: heroId || DEFAULT_HERO, passiveId, spellId, ready }); }
+  shop(op, arg) { this.net.send(op === 'buy' ? { type: C2S.SHOP, op, id: arg } : { type: C2S.SHOP, op, idx: arg }); }
+  recall() { app.ctl.acts.push({ slot: 'rc', ax: 0, ay: 0, seq: app.ctl.seq++ }); }
   pick(id) { this.net.send({ type: C2S.AUG_PICK, id }); }
   reroll() { this.net.send({ type: C2S.AUG_REROLL }); }
   close() { if (!this.closed) { this.closed = true; this.net.send({ type: C2S.LEAVE }); } }
@@ -153,7 +179,7 @@ net.onStatus = s => { if (s === 'open') app.wsConnectedOnce = true; renderServer
 setInterval(renderServerStatus, 2000);
 net.on(S2C.PONG, () => renderServerStatus());
 net.on(S2C.QUEUED, () => setMM('queue'));
-net.on(S2C.ROOM, m => setMM('room', m.code + (m.bo ? ' · BO' + m.bo : '')));
+net.on(S2C.ROOM, m => { app.room = m; setMM('room', m.code + (m.mode === '3v3' ? ' · 3v3' : m.bo ? ' · BO' + m.bo : '')); });
 net.on(S2C.CANCELLED, () => setMM(null));
 net.on(S2C.ERROR, m => { toast(m.msg); setMM(null); });
 net.on(S2C.START, m => { setMM(null); startSession(new RemoteSession(net, m)); toast('匹配成功！房间 ' + m.code); });
@@ -166,6 +192,7 @@ function setMM(kind, code) {
   if (!kind) { el.innerHTML = ''; el.classList.remove('show'); return; }
   el.classList.add('show');
   el.innerHTML = kind === 'queue' ? '<i class="spin"></i>正在匹配对手… <button class="link" data-act="cancel">取消</button>'
+    : app.room && app.room.mode === '3v3' ? `房间码 <b class="code">${esc(code)}</b> ${app.room.n}/6 人 ${app.room.host ? '<button class="btn primary sm" data-act="start3">开始（AI 补位）</button>' : '等待房主开始…'} <button class="link" data-act="cancel">取消</button>`
     : `房间码 <b class="code">${esc(code)}</b> 等待好友加入… <button class="link" data-act="cancel">取消</button>`;
 }
 function needNet() { if (!net.open) { toast('未连接到服务器，请稍后重试'); return false; } return true; }
@@ -189,8 +216,9 @@ $('#btn-join').addEventListener('click', () => {
   if (!/^[A-Z0-9]{4}$/.test(code)) { toast('请输入 4 位房间码'); return; }
   if (needNet()) net.send({ type: C2S.JOIN, code });
 });
-$('#mm').addEventListener('click', e => { if (e.target.dataset.act === 'cancel') net.send({ type: C2S.CANCEL }); });
-$('#m-soon').addEventListener('click', () => toast('3v3 团队角斗场即将开放，敬请期待'));
+$('#mm').addEventListener('click', e => { if (e.target.dataset.act === 'cancel') net.send({ type: C2S.CANCEL }); else if (e.target.dataset.act === 'start3') net.send({ type: C2S.START_ROOM }); });
+$('#btn-3v3-ai').addEventListener('click', () => startSession(new LocalSession(app.level, 3, true)));
+$('#btn-3v3-create').addEventListener('click', () => { if (needNet()) { $('#mm').scrollIntoView({ block: 'nearest' }); net.send({ type: C2S.CREATE, mode: '3v3' }); } });
 
 function startSession(s) {
   if (app.session) app.session.close();
@@ -202,8 +230,10 @@ function startSession(s) {
   $('#debug').classList.toggle('hidden', s.mode !== 'ai');
   $('#debug').classList.add('collapsed');
   $('#dbg-cd').checked = false; $('#dbg-hit').checked = false; app.debug.hitbox = false;
-  $('#hud-mode').textContent = s.mode === 'ai' ? '1v1 训练 · ' + AI_LEVELS[s.level].name : '1v1 在线 · ' + (s.code || '');
-  if (s.w || s.bo) $('#hud-mode').textContent += ' · BO' + (s.w ? s.w.match.bo : s.bo);
+  $('#hud-mode').textContent = s.lane ? (s.mode === 'ai' ? '3v3 双线 · ' + AI_LEVELS[s.level].name : '3v3 在线 · ' + (s.code || '')) : s.mode === 'ai' ? '1v1 训练 · ' + AI_LEVELS[s.level].name : '1v1 在线 · ' + (s.code || '');
+  if (!s.lane && (s.w || s.bo)) $('#hud-mode').textContent += ' · BO' + (s.w ? s.w.match.bo : s.bo);
+  $('#lane-hud').classList.toggle('hidden', !s.lane); closeShop(); app.laneKey = '';
+  $('#debug').classList.toggle('hidden', s.mode !== 'ai' || !!s.lane);
   renderServerStatus();
 }
 function backToLobby() {
@@ -214,6 +244,7 @@ function backToLobby() {
   $('#lobby').classList.remove('hidden');
   $('#hud').classList.add('hidden');
   $('#debug').classList.add('hidden');
+  $('#lane-hud').classList.add('hidden'); closeShop();
   $('#overlay').innerHTML = ''; $('#overlay').className = '';
   app.uiKey = '';
 }
@@ -416,12 +447,29 @@ function handleEvents(v, evs) {
       case 'status': if (s.mode === 'ai' && !['haste', 'tenacity', 'dmgReduce', 'unstoppable', 'rune'].includes(e.st)) pushLog(`${unitName(v, e.u)} 受到 ${STATUS_NAME[e.st] || e.st} ${e.d}s`); break;
       case 'interrupt': if (s.mode === 'ai') pushLog(`${unitName(v, e.u)} 的施法被打断（冷却已回滚）`); break;
       case 'counter': if (s.mode === 'ai') pushLog(`${unitName(v, e.u)} 格挡反击！`); break;
-      case 'death': rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 20, r1: 140, col: '#f8fafc', lw: 4, dur: 600 }); rnd.shake = Math.max(rnd.shake, 8); break;
+      case 'death': if (s.lane) { rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 20, r1: 110, col: '#f8fafc', lw: 3, dur: 500 }); break; }
+        rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 20, r1: 140, col: '#f8fafc', lw: 4, dur: 600 }); rnd.shake = Math.max(rnd.shake, 8); break;
       case 'runeSpawn': toast('锋芒符文已在中心刷新'); break;
+      case 'gold': if (e.s === s.mySlot && e.k !== 'tower') rnd.addNum({ x: e.x, y: e.y, text: '+' + e.a, col: COLORS.gold, size: e.k === 'kill' ? 18 : 14, dur: 900, dx: 0, dy: -30 }); if (e.s === s.mySlot && (e.k === 'cs' || e.k === 'kill')) audio.sfx('coin', 0, true); break;
+      case 'ndeath': rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 8, r1: e.k === 'tower' || e.k === 'crystal' ? 160 : 34, col: e.tm === s.myTeam ? COLORS.ally : COLORS.enemy, lw: 2, dur: 320 }); if (e.k === 'tower' || e.k === 'crystal') rnd.shake = Math.max(rnd.shake, 10); break;
+      case 'tshot': rnd.addFx({ type: 'tshot', x: e.x1, y: e.y1, x0: e.x0, y0: e.y0 - 60, x1: e.x1, y1: e.y1, h: e.h, dur: 220 }); if (me && e.t === me.id) audio.sfx('hit', 'phys', true); break;
+      case 'kill': {
+        const victim = pos(e.u), killer = pos(e.s);
+        const nm = u => (u ? (u.s === s.mySlot ? '你' : (u.tm === s.myTeam ? '队友' : '敌方') + HEROES[u.h].name) : '防御塔');
+        toast(`${nm(killer)} 击杀了 ${nm(victim)}`);
+        if (victim && victim.s === s.mySlot) banner('你已阵亡', e.rt + ' 秒后复活 · 可在此时购买装备', 'lose');
+        break;
+      }
+      case 'structDown': toast((e.tm === s.myTeam ? '我方' : '敌方') + (e.k === 'crystal' ? '水晶' : '防御塔') + '被摧毁'); break;
+      case 'recall': { const u = pos(e.u); if (u) rnd.addFx({ type: 'ring', x: u.x, y: u.y, r0: 60, r1: 20, col: '#93c5fd', lw: 2, dur: 600 }); break; }
+      case 'recallDone': rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 10, r1: 90, col: '#93c5fd', lw: 4, dur: 420 }); break;
+      case 'buy': if (e.s === s.mySlot) { audio.sfx('coin', 0, true); app.laneKey = ''; } break;
+      case 'sell': if (e.s === s.mySlot) app.laneKey = ''; break;
       case 'runePick': { const u = pos(e.u); if (u) rnd.addFx({ type: 'ring', x: u.x, y: u.y, r0: 10, r1: 90, col: COLORS.gold, lw: 3, dur: 420 }); toast((u && u.s === s.mySlot ? '你' : '对手') + '获得了锋芒符文'); break; }
       case 'roundStart': banner('第 ' + e.rd + ' 回合', '准备'); break;
       case 'fight': banner('开战！', '', 'fight'); break;
       case 'roundEnd': {
+        if (s.lane) { banner(e.win === s.myTeam ? '胜利' : '失败', e.r === 'crystal' ? (e.win === s.myTeam ? '敌方水晶已被摧毁' : '我方水晶被摧毁') : '时间到 · 按建筑剩余生命判定', e.win === s.myTeam ? 'win' : 'lose'); break; }
         const win = e.win === s.myTeam, tie = e.win < 0;
         banner(tie ? '平局' : win ? '回合胜利' : '回合失败', `${e.wins[s.myTeam]} : ${e.wins[1 - s.myTeam]}`, tie ? '' : win ? 'win' : 'lose');
         break;
@@ -434,6 +482,7 @@ function handleEvents(v, evs) {
 function fmtTime(t) { t = Math.max(0, Math.ceil(t)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }
 function updateHUD(v) {
   const s = app.session;
+  if (s.lane) return updateLaneTop(v);
   const my = v.wins[s.myTeam], op = v.wins[1 - s.myTeam];
   let label = '';
   if (v.ph === 'prep') label = '准备阶段';
@@ -455,6 +504,91 @@ function updateHUD(v) {
   $('#hud-round').textContent = label;
   $('#hud-round').classList.toggle('warn', label === '安全区收缩中' || label === '即将缩圈');
 }
+
+function updateLaneTop(v) {
+  const s = app.session, k = v.kills || [0, 0];
+  const label = v.ph === 'prep' ? '准备阶段' : v.ph === 'countdown' ? '即将开战' : v.ph === 'round' ? '击杀 ' + k[s.myTeam] + ' : ' + k[1 - s.myTeam] : '对局结束';
+  const time = v.ph === 'round' ? fmtTime(v.gt || 0) : fmtTime(v.pt);
+  const key = 'L|' + label + '|' + time;
+  if (key === app.hudKey) return;
+  app.hudKey = key;
+  $('#pips0').innerHTML = ''; $('#pips1').innerHTML = '';
+  $('#hud-timer').textContent = time; $('#hud-timer').classList.remove('warn');
+  $('#hud-round').textContent = label; $('#hud-round').classList.remove('warn');
+}
+
+// ---------- 3v3：金币 / 商店 / 回城 ----------
+function myFountain(team) { return { x: LANE.fountain.x * (team === 0 ? 1 : -1), y: 0 }; }
+function shopAllowed(v) {
+  const s = app.session, me = v.u.find(u => u.s === s.mySlot);
+  if (v.ph === 'prep' || v.ph === 'countdown') return true;
+  if (v.ph !== 'round') return false;
+  if (!me || me.dead) return true;
+  const f = myFountain(s.myTeam);
+  return Math.hypot(me.x - f.x, me.y - f.y) <= ECONOMY.shopRadius;
+}
+function openShop() { app.shopOpen = true; app.shopKey = ''; $('#shop').classList.remove('hidden'); $('#btn-shop').classList.add('active'); }
+function closeShop() { app.shopOpen = false; $('#shop').classList.add('hidden'); $('#shop').innerHTML = ''; $('#btn-shop').classList.remove('active'); }
+function updateLaneHud(v) {
+  const s = app.session;
+  if (!s || !s.lane) return;
+  const p = v.pl[s.mySlot], me = v.u.find(u => u.s === s.mySlot);
+  const can = shopAllowed(v);
+  const gold = p ? p.g || 0 : 0;
+  const rp = me && me.dead && me.rp !== undefined ? Math.ceil(me.rp) : -1;
+  const key = gold + '|' + can + '|' + rp + '|' + (me && me.rc ? Math.round(me.rc * 10) : -1) + '|' + v.ph;
+  if (key !== app.laneKey) {
+    app.laneKey = key;
+    $('#gold').textContent = gold;
+    $('#btn-shop').classList.toggle('ready', can);
+    $('#btn-shop').innerHTML = can ? '商店' : '商店<small>回泉水</small>';
+    const rc = me && me.rc;
+    $('#btn-recall').innerHTML = rc ? '回城 ' + Math.round(rc * 100) + '%' : '回城<small>B</small>';
+    $('#btn-recall').disabled = !me || me.dead || v.ph !== 'round';
+    const rs = $('#respawn');
+    rs.classList.toggle('hidden', rp < 0);
+    if (rp >= 0) rs.textContent = '复活倒计时 ' + rp + 's';
+  }
+  if (app.shopOpen) renderShop(v, p, can);
+}
+function renderShop(v, p, can) {
+  const s = app.session;
+  if (!p) return;
+  const key = (p.g || 0) + '|' + (p.it || []).join(',') + '|' + can + '|' + p.h;
+  if (key === app.shopKey) return;
+  app.shopKey = key;
+  const items = p.it || [], gold = p.g || 0, rec = RECOMMENDED[p.h] || [];
+  const nextRec = rec.find(id => !items.includes(id));
+  const recSet = new Set(nextRec ? (ITEM_BY_ID[nextRec].from || []).filter(c => !items.includes(c)) : []);
+  const card = it => {
+    const { cost, use } = priceFor(items, it.id);
+    const full = items.length - use.length >= MAX_ITEMS;
+    const ok = can && gold >= cost && !full;
+    const stats = Object.entries(it.stats).map(([k, val]) => fmtStat(k, val)).join(' · ');
+    return `<button class="icard t${it.tier} ${ok ? '' : 'cant'} ${rec.includes(it.id) || (it.tier === 1 && recSet.has(it.id)) ? 'rec' : ''}" data-buy="${it.id}" type="button" title="${esc(it.passive || '')}">
+      <i>${it.icon}</i><b>${it.name}</b><span class="pr">${cost}${cost !== it.cost ? ' <s class="muted">' + it.cost + '</s>' : ''}</span><span class="st">${stats}${it.from ? ' · 由 ' + it.from.map(c => ITEM_BY_ID[c].name).join('+') : ''}</span></button>`;
+  };
+  const sorted = [...ITEMS.filter(i => i.tier === 2), ...ITEMS.filter(i => i.tier === 1)];
+  $('#shop').innerHTML = `<div class="shop-h"><b>泉水商店</b><span class="shop-tip">${can ? '点击购买 · 点击已有装备出售（返还 70%）' : '离开泉水后无法购买（死亡时可购买）'}</span><b class="g">◉ ${gold}</b><button class="btn x" data-close="1" type="button">关闭</button></div>
+    <div class="shop-inv">装备 ${Array.from({ length: MAX_ITEMS }, (_, i) => items[i] ? `<button class="inv-slot has" data-sell="${i}" type="button" title="出售 ${ITEM_BY_ID[items[i]].name}">${ITEM_BY_ID[items[i]].icon}<em>${Math.floor(ITEM_BY_ID[items[i]].cost * ECONOMY.sellRatio)}</em></button>` : '<span class="inv-slot"></span>').join('')}</div>
+    <div class="shop-grid">${sorted.map(card).join('')}</div>`;
+}
+$('#shop').addEventListener('click', e => {
+  const s = app.session; if (!s) return;
+  const b = e.target.closest('[data-buy],[data-sell],[data-close]'); if (!b) return;
+  if (b.dataset.close) { closeShop(); return; }
+  if (!app.lastView || !shopAllowed(app.lastView)) { toast('回到泉水才能购买'); return; }
+  if (b.dataset.buy) s.shop('buy', b.dataset.buy); else s.shop('sell', +b.dataset.sell);
+  app.shopKey = '';
+});
+$('#btn-shop').addEventListener('click', () => { if (app.shopOpen) closeShop(); else openShop(); });
+$('#btn-recall').addEventListener('click', () => { const s = app.session; if (s && s.lane && s.recall) s.recall(); });
+window.addEventListener('keydown', e => {
+  const s = app.session; if (!s || !s.lane || e.repeat) return;
+  if (e.key === 'b' || e.key === 'B') s.recall();
+  else if (e.key === 'p' || e.key === 'P') { if (app.shopOpen) closeShop(); else openShop(); }
+  else if (e.key === 'Escape' && app.shopOpen) closeShop();
+});
 
 // ---------- 覆盖层（准备 / 强化 / 结算） ----------
 function heroIcon() { return '<i class="hero-ico"><b></b></i>'; }
@@ -492,7 +626,7 @@ function updateOverlay(v) {
         <div class="spell-row">${SPELL_LIST.map(sp => `<button class="spcard ${selSp === sp.id ? 'sel' : ''}" style="--c:${sp.color}" data-act="spell" data-id="${sp.id}" ${me.rd ? 'disabled' : ''} type="button">${ICONS[sp.id]}<span class="sp-t"><b>${sp.name}</b><small>${sp.brief}</small></span></button>`).join('')}</div>
         <div class="spell-desc">${spInfo.desc} 冷却 ${spInfo.cd} 秒。</div>
       </div>
-      <div class="panel-f"><span class="muted">对手：${opp ? (opp.rd ? '已准备' : '选择中…') : '-'}</span>
+      <div class="panel-f"><span class="muted">${s.lane ? '3v3 · 其他玩家 ' + v.pl.filter(p => p.s !== s.mySlot && p.rd).length + '/' + (v.pl.length - 1) + ' 已准备 · 队友：' + v.pl.filter(p => p.tm === s.myTeam && p.s !== s.mySlot).map(p => HEROES[p.h].name).join('、') : '对手：' + (opp ? (opp.rd ? '已准备' : '选择中…') : '-')}</span>
         <button class="btn primary" data-act="ready" ${me.rd || !sel ? 'disabled' : ''}>${me.rd ? '已准备，等待对手…' : sel ? '准备就绪' : '请先选择被动'}</button></div>
     </div>`;
   } else if (v.ph === 'augment') {
@@ -510,10 +644,10 @@ function updateOverlay(v) {
     ov.className = 'show';
     ov.innerHTML = `<div class="panel result ${win ? 'win' : 'lose'}">
       <div class="big">${win ? '胜利' : '失败'}</div>
-      <div class="score">${v.wins[s.myTeam]} : ${v.wins[1 - s.myTeam]}</div>
-      <div class="muted">${v.er === 'left' ? (win ? '对手已离开对局' : '你已离开对局') : '先赢 2 回合者获胜'}</div>
+      <div class="score">${s.lane ? '击杀 ' + (v.kills || [0, 0])[s.myTeam] + ' : ' + (v.kills || [0, 0])[1 - s.myTeam] : v.wins[s.myTeam] + ' : ' + v.wins[1 - s.myTeam]}</div>
+      <div class="muted">${s.lane ? (v.er === 'crystal' ? '摧毁敌方水晶者获胜' : '时间到 · 按建筑剩余生命判定') + (v.pl[s.mySlot] ? ' · 你的战绩 ' + (v.pl[s.mySlot].k || 0) + '/' + (v.pl[s.mySlot].d || 0) + '/' + (v.pl[s.mySlot].a || 0) : '') : v.er === 'left' ? (win ? '对手已离开对局' : '你已离开对局') : '先赢 ' + ((v.bo || 3) + 1) / 2 + ' 回合者获胜'}</div>
       <div class="panel-f center">
-        ${s.mode === 'ai' ? '<button class="btn primary" data-act="again">再来一局</button>' : '<button class="btn primary" data-act="requeue">继续匹配</button>'}
+        ${s.mode === 'ai' ? '<button class="btn primary" data-act="again">再来一局</button>' : s.lane ? '' : '<button class="btn primary" data-act="requeue">继续匹配</button>'}
         <button class="btn" data-act="lobby">返回大厅</button></div>
     </div>`;
   } else { ov.className = ''; ov.innerHTML = ''; }
@@ -530,7 +664,7 @@ $('#overlay').addEventListener('click', e => {
   else if (act === 'ready') { s.prep(app.selPassive, true, curSp(), curHero()); app.uiKey = ''; }
   else if (act === 'aug') { s.pick(b.dataset.id); app.uiKey = ''; }
   else if (act === 'reroll') { s.reroll(); app.uiKey = ''; }
-  else if (act === 'again') startSession(new LocalSession(s.level));
+  else if (act === 'again') startSession(new LocalSession(s.level, s.bestOf || 3, !!s.lane));
   else if (act === 'lobby') backToLobby();
   else if (act === 'requeue') { backToLobby(); if (needNet()) net.send({ type: C2S.QUEUE, mode: '1v1' }); }
 });
@@ -559,8 +693,9 @@ function frame(now) {
       ctl.setCooldowns(meU, myHero);
       if (meU) { ctl.setSpitMode(!!meU.dt); ctl.setResource(meU.rs || 0); }
       ctl.worldScale = rnd.cam.s;
-      audio.setBgm(v.ph === 'round' ? (v.rt >= 55 ? 'tension' : 'battle') : 'calm');
+      audio.setBgm(v.ph === 'round' ? (!s.lane && v.rt >= 55 ? 'tension' : 'battle') : 'calm');
       updateHUD(v);
+      updateLaneHud(v);
       updateOverlay(v);
     } else rnd.drawIdle(now);
   }

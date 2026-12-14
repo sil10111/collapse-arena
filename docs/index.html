@@ -8,7 +8,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <title>崩塌角斗场 · Collapse Arena</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%230a0f1c' stroke='%2338bdf8' stroke-width='5'/%3E%3Cpath d='M18 46 46 18' stroke='%23f8fafc' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./style.css?v=mxnamq0g">
+<link rel="stylesheet" href="./style.css?v=mxnb9nbh">
 </head>
 <body>
 <canvas id="cv"></canvas>
@@ -22,6 +22,14 @@
   </div>
   <div class="hud-r"><button id="btn-mute" class="ghost mute-btn" type="button" aria-label="静音"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor"/><path class="waves" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="slash" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button><button id="btn-exit" class="ghost">退出</button></div>
 </div>
+
+<div id="lane-hud" class="hidden">
+  <div class="gold-box"><i class="coin"></i><b id="gold">0</b></div>
+  <button id="btn-shop" class="lane-btn" type="button">商店</button>
+  <button id="btn-recall" class="lane-btn" type="button">回城<small>B</small></button>
+  <div id="respawn" class="respawn hidden"></div>
+</div>
+<div id="shop" class="hidden"></div>
 
 <div id="debug" class="debug hidden collapsed">
   <button class="dbg-toggle">调试 ▸</button>
@@ -63,19 +71,21 @@
         <div class="row"><button class="btn" id="btn-create">创建房间</button><input id="room-code" maxlength="4" placeholder="房间码" autocomplete="off" autocapitalize="characters"><button class="btn" id="btn-join">加入</button></div>
         <div class="mm" id="mm"></div>
       </article>
-      <article class="mode soon" id="m-soon">
-        <div class="tag">3v3</div>
-        <h2>团队角斗场</h2>
-        <p>三人小队协同作战，传递控制、衔接连招。</p>
-        <div class="soon-badge">即将开放 · 敬请期待</div>
+      <article class="mode" id="m-3v3">
+        <div class="tag hot">3v3</div>
+        <h2>双线战场</h2>
+        <p>两路兵线 · 补刀赚金币 · 泉水购买装备 · 推塔拆水晶。空位由 AI 补齐。</p>
+        <button class="btn primary" id="btn-3v3-ai">单人 + AI 开局</button>
+        <button class="btn" id="btn-3v3-create">创建 3v3 房间</button>
+        <small class="muted tip">好友用左侧「房间码」加入，房主可随时开始</small>
       </article>
     </div>
-    <footer>v1.6 · 1214-2113 · 持续更新中 · 横屏体验更佳 · 桌面：WASD 移动 / 鼠标瞄准 / J·Q·E·R 出招</footer>
+    <footer>v1.7 · 1214-2131 · 持续更新中 · 横屏体验更佳 · 桌面：WASD 移动 / 鼠标瞄准 / J·Q·E·R 出招</footer>
   </div>
 </section>
 
 <div id="rotate"><div><b>请横屏游玩</b><span>旋转设备以获得最佳体验</span></div></div>
 <div id="toast"></div>
-<script type="module" src="./main.js?v=mxnamq0g"></script>
+<script type="module" src="./main.js?v=mxnb9nbh"></script>
 </body>
 </html>

@@ -20,6 +20,15 @@ export function resolveStatic(map, u, r = u.radius) {
         moved = true;
       }
     }
+    if (map.rect) {                                       // 矩形外墙（3v3 地图）
+      const hw = map.rect.hw - r, hh = map.rect.hh - r;
+      if (u.x < -hw) { u.x = -hw; if (!hit) hit = { kind: 'wall', nx: 1, ny: 0, x: -map.rect.hw, y: u.y }; moved = true; }
+      else if (u.x > hw) { u.x = hw; if (!hit) hit = { kind: 'wall', nx: -1, ny: 0, x: map.rect.hw, y: u.y }; moved = true; }
+      if (u.y < -hh) { u.y = -hh; if (!hit) hit = { kind: 'wall', nx: 0, ny: 1, x: u.x, y: -map.rect.hh }; moved = true; }
+      else if (u.y > hh) { u.y = hh; if (!hit) hit = { kind: 'wall', nx: 0, ny: -1, x: u.x, y: map.rect.hh }; moved = true; }
+      if (!moved) break;
+      continue;
+    }
     const d = Math.hypot(u.x, u.y);
     const max = map.radius - r;
     if (d > max + 1e-9) {
@@ -31,6 +40,12 @@ export function resolveStatic(map, u, r = u.radius) {
     if (!moved) break;
   }
   return hit;
+}
+
+/** 点是否在场地边界内（圆形或矩形） */
+export function inBounds(map, x, y, r) {
+  if (map.rect) return Math.abs(x) <= map.rect.hw - r - 0.5 && Math.abs(y) <= map.rect.hh - r - 0.5;
+  return Math.hypot(x, y) <= map.radius - r - 0.5;
 }
 
 /** 扫掠移动：拆分为小步并逐步解算碰撞 */
@@ -55,7 +70,7 @@ export const easeOut = s => 1 - (1 - s) * (1 - s);
 /** 位移仲裁：强制位移（击退/牵引） > 技能突进 > 普通移动，每个单位每帧只取一种 */
 export function arbiter(w) {
   for (const u of w.units) {
-    if (u.dead || u.devouredById || u.spitFlight) continue;     // 体内 / 飞行中的位置由吞天机制驱动
+    if (u.dead || u.fixed || u.devouredById || u.spitFlight) continue;     // 建筑不动；体内 / 飞行中的位置由吞天机制驱动
     if (u.forced) { moveForced(w, u); continue; }
     if (u.dash) { moveDash(w, u); continue; }
     moveNormal(w, u);
@@ -127,15 +142,16 @@ export function separateUnits(w) {
   for (let i = 0; i < us.length; i++) {
     for (let j = i + 1; j < us.length; j++) {
       const a = us[i], b = us[j];
-      if (a.dead || b.dead || a.devouredById || b.devouredById || a.spitFlight || b.spitFlight) continue;
+      if (a.dead || b.dead || a.devouredById || b.devouredById || a.spitFlight || b.spitFlight || (a.fixed && b.fixed)) continue;
       const dx = b.x - a.x, dy = b.y - a.y;
-      const d = Math.hypot(dx, dy);
       const min = a.radius + b.radius;
+      if (dx > min || dx < -min || dy > min || dy < -min) continue;
+      const d = Math.hypot(dx, dy);
       if (d < min) {
         const n = d > 1e-6 ? norm(dx, dy) : { x: 1, y: 0 };
-        const push = (min - d) / 2;
-        a.x -= n.x * push; a.y -= n.y * push;
-        b.x += n.x * push; b.y += n.y * push;
+        const ka = a.fixed ? 0 : b.fixed ? 1 : 0.5, kb = 1 - ka;
+        a.x -= n.x * (min - d) * ka; a.y -= n.y * (min - d) * ka;
+        b.x += n.x * (min - d) * kb; b.y += n.y * (min - d) * kb;
         resolveStatic(w.map, a); resolveStatic(w.map, b);
       }
     }

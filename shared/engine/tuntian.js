@@ -2,7 +2,7 @@
 // 仅通过 w.fx.dealDamage 结算伤害，避免与 skillRunner 循环依赖
 import { DT, emit, norm, angleDiff, segPointDist, getUnit, enemiesOf, clamp, augVal } from './core.js';
 import { applyStatus, recompute, hasStatus } from './statusSystem.js';
-import { resolveStatic } from './physics.js';
+import { resolveStatic, inBounds } from './physics.js';
 import { HEROES } from '../config/heroes/index.js';
 
 const TAU = Math.PI * 2;
@@ -28,7 +28,7 @@ export function refineTick(w, u, dt) {
 // ---------------- 安全落点 ----------------
 export function safeAt(map, x, y, r) {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
-  if (Math.hypot(x, y) > map.radius - r - 0.5) return false;
+  if (!inBounds(map, x, y, r)) return false;
   for (const p of map.pillars) if (Math.hypot(x - p.x, y - p.y) < p.r + r + 0.5) return false;
   return true;
 }
@@ -129,7 +129,7 @@ export function onTongueHit(w, u, t, travel) {
   // CC 优先级：P5 不可选中 / P4 霸体 —— 只造成伤害、不吞入
   if (t.flags.untargetable || t.flags.unstoppable || hasStatus(t, 'cleanseGrace')) { emit(w, { e: 'immune', u: t.id, st: 'devour' }); return; }
   const s = applyStatus(w, t, { type: 'stun', key: 'tongueStun', dur: stun, src: u.id });
-  if (!s) return;
+  if (!s || t.npc) return;            // 3v3：舌袭对小兵只造成伤害与眩晕，不会牵引/吞噬
   u.latch = { tid: t.id, t: 0, dur: s.remaining };
 }
 

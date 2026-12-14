@@ -8,13 +8,14 @@ import { spellAura } from './spells.js';
 import { updateTuntian } from './tuntian.js';
 import { holyStacksOn } from './shengshe.js';
 import { initMatch, updatePhase, updateRound } from './matchFlow.js';
+import { laneThink, updateLane, MINION_CODE } from './lane.js';
 
 export { DT, TICK_RATE };
 
 export function createWorld(opts = {}) {
   const seed = (opts.seed ?? 1) >>> 0;
   const w = {
-    map: MAPS[opts.mapId || DEFAULT_MAP], seed, rng: mulberry32(seed), tick: 0, time: 0,
+    map: MAPS[opts.mapId || (opts.mode === '3v3' ? 'twinLanes' : DEFAULT_MAP)], seed, rng: mulberry32(seed), tick: 0, time: 0,
     units: [], projectiles: [], events: [], pending: [], nextId: 1, players: [], inputs: [],
     debug: { infiniteCd: false }, match: null,
     fx: { dealDamage, dashSweep, onDashEnd, onWallSlam },
@@ -42,16 +43,19 @@ export function tick(w) {
       if (u.dead) continue;
       updateStatuses(w, u, DT);
       if (u.dead) continue;
+      if (u.npc) { recompute(w, u); continue; }
       tickUnitTimers(w, u, DT);
       spellAura(w, u);
       recompute(w, u);
     }
     updateCasts(w);                                     // 3
+    const lane = m.mode === '3v3';
+    if (lane) laneThink(w);                             // 3b 小兵 / 建筑决策
     arbiter(w);                                         // 4
     updateTuntian(w);                                   // 4b 吞噬/吐出位置
     updateProjectiles(w);                               // 5
     processPending(w);
-    updateRound(w);                                     // 6
+    if (lane) updateLane(w); else updateRound(w);       // 6
   } else {
     updatePhase(w);
   }
@@ -69,8 +73,14 @@ export function snapshot(w) {
     t: w.tick, ph: m.phase, pt: r2(m.phaseT), rd: m.round, rt: r2(m.roundTime), wins: m.wins.slice(),
     win: m.winner, lw: m.lastWinner, er: m.endReason, zr: Math.round(m.zoneR), mode: m.mode, bo: m.bo,
     rune: m.rune.state === 'active' ? { x: m.rune.x, y: m.rune.y } : null, rs: m.rune.state,
-    pl: w.players.map(p => ({ s: p.slot, tm: p.teamId, n: p.name, h: p.heroId, pa: p.passiveId, sp: p.spellId, rd: p.ready, au: p.augments.slice(), of: p.offer.slice(), rr: p.rerolls, pk: p.picked, ai: p.isAI })),
-    u: w.units.map(u => ({
+    pl: w.players.map(p => ({ s: p.slot, tm: p.teamId, n: p.name, h: p.heroId, pa: p.passiveId, sp: p.spellId, rd: p.ready, au: p.augments.slice(), of: p.offer.slice(), rr: p.rerolls, pk: p.picked, ai: p.isAI,
+      ...(m.mode === '3v3' ? { g: Math.floor(p.gold), it: p.items.slice(), k: p.k, d: p.d, a: p.a } : null) })),
+    ...(m.mode === '3v3' ? {
+      kills: m.kills ? m.kills.slice() : [0, 0], gt: r1(m.roundTime),
+      // 小兵 / 建筑：[id, 类型, 队伍, x, y, hp, maxHp, 目标id, 攻击进度(-1 空闲), 无敌]
+      n: w.units.filter(u => u.npc && !u.dead).map(u => [u.id, MINION_CODE[u.mt || u.kind], u.teamId, Math.round(u.x), Math.round(u.y), Math.round(u.hp), Math.round(u.maxHp), u.tg || 0, u.atkT >= 0 ? r2(Math.min(1, u.atkT / u.cfg.windup)) : -1, u.invuln ? 1 : 0]),
+    } : null),
+    u: w.units.filter(u => !u.npc).map(u => ({
       id: u.id, s: u.playerSlot, tm: u.teamId, h: u.heroId, pa: u.passiveId, sp: u.spellId, x: r1(u.x), y: r1(u.y), f: r2(u.facing),
       ag: u.aegis ? r2(Math.max(0, u.aegis.dur - u.aegis.t)) : 0, hm: holyStacksOn(u),
       rs: r2(u.resource || 0), dv: u.devouredById || 0, dt: u.devouredTargetId || 0, dT: r2(u.devourT || 0),
@@ -83,6 +93,7 @@ export function snapshot(w) {
       cm: { basic: r2(u.cdMax.basic), s1: r2(u.cdMax.s1), s2: r2(u.cdMax.s2), s3: r2(u.cdMax.s3), sp: r2(u.cdMax.sp) },
       ws: u.windStacks, cb: u.combo.idx, dead: u.dead, mv: u.dash ? u.dash.kind : (u.forced ? 'forced' : null),
       ms: Math.round(u.flags.moveSpeed || 0), cmv: u.flags.canMove ? 1 : 0, r: u.radius,
+      ...(u.respawnAt !== undefined && u.dead ? { rp: r1(Math.max(0, u.respawnAt - w.time)) } : null), ...(u.recall ? { rc: r2(Math.min(1, (w.time - u.recall.t0) / 4)) } : null),
     })),
     pr: w.projectiles.map(p => ({ id: p.id, k: p.kind, o: p.owner, x: r1(p.x), y: r1(p.y), dx: r2(p.dirX), dy: r2(p.dirY), w: p.width, tm: p.team, tr: r1(p.travel), rg: p.range })),
   };

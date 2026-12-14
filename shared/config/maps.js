@@ -32,4 +32,31 @@ export const MAPS = {
     },
   },
 };
+
+// 3v3「双线战场」：矩形地图，上下两条兵线，中间为野区岩壁（由圆形岩柱拼成，沿用扫掠碰撞/撞墙判定）
+const wall = (x0, y0, x1, y1, r) => {
+  const n = Math.max(1, Math.round(Math.hypot(x1 - x0, y1 - y0) / (r * 1.1)));
+  return Array.from({ length: n + 1 }, (_, i) => ({ x: Math.round(x0 + (x1 - x0) * i / n), y: Math.round(y0 + (y1 - y0) * i / n), r }));
+};
+const mirror = ps => ps.flatMap(p => [p, { x: -p.x, y: p.y, r: p.r }, { x: p.x, y: -p.y, r: p.r }, { x: -p.x, y: -p.y, r: p.r }]);
+MAPS.twinLanes = {
+  id: 'twinLanes',
+  name: '双线战场',
+  rect: { hw: 1900, hh: 850 },       // 矩形外墙：x ∈ [-1900, 1900]，y ∈ [-850, 850]
+  radius: 2200,                      // 兼容圆形判定（大于半对角线，实际边界由 rect 约束）
+  center: { x: 0, y: 0 },
+  spawns: [{ x: -1740, y: 0 }, { x: 1740, y: 0 }],
+  spawnSpacing: 80,
+  pillars: [
+    ...mirror(wall(380, 330, 950, 330, 48)),          // 野区与兵线之间的岩壁
+    ...mirror(wall(1340, 160, 1340, 330, 48)),        // 基地侧墙（中间留入口）
+    { x: 0, y: 0, r: 110 }, { x: -650, y: 0, r: 70 }, { x: 650, y: 0, r: 70 },
+    ...mirror([{ x: 330, y: 160, r: 44 }]),
+    { x: 0, y: -790, r: 50 }, { x: 0, y: 790, r: 50 },
+  ],
+  wallSlamMinSpeed: 350,
+  shrink: [{ from: 0, to: 1e9, r0: 2200, r1: 2200, dps: 0 }],   // 无缩圈
+  zoneTickInterval: 0.5,
+  rune: { name: '锋芒符文', spawnAt: 1e9, x: 0, y: 0, pickupRadius: 40, duration: 8, dmgBonus: 0.15, speedBonus: 0.12 },
+};
 export const DEFAULT_MAP = 'shatterRing';
