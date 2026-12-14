@@ -214,3 +214,10 @@ footer { font-size: 11px; color: #64748b; text-align: center; }
 @keyframes skpulse { from { transform: scale(.95); } to { transform: scale(1.03); } }
 .sk.spit { border-color: #f472b6; box-shadow: 0 0 12px rgba(244,114,182,.8); background: color-mix(in srgb, #f472b6 25%, #0b1220); }
 
+
+/* v1.5 强化卡：英雄专属标签 */
+.atag { font-style: normal; font-size: 10.5px; font-weight: 700; line-height: 1; padding: 3px 8px; border-radius: 999px; color: var(--c, #94a3b8); border: 1px solid color-mix(in srgb, var(--c, #94a3b8) 60%, transparent); background: color-mix(in srgb, var(--c, #94a3b8) 14%, transparent); white-space: nowrap; }
+.atag.ex { color: #0b1220; background: var(--c); border-color: var(--c); }
+.acard:has(.atag.ex) { border-color: color-mix(in srgb, var(--c, #fbbf24) 55%, var(--line)); }
+@media (max-height: 430px) { .acard { padding: 7px 6px; gap: 3px; } .acard i { width: 28px; height: 28px; font-size: 13px; margin-bottom: 0; } .acard b { font-size: 13px; } .acard span { font-size: 10.5px; line-height: 1.35; } .atag { font-size: 9.5px; padding: 2px 6px; } .augs { gap: 7px; } }
+

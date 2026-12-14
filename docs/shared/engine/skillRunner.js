@@ -1,5 +1,5 @@
 // 技能执行器：输入消费、施法前摇/打断回滚、命中管线、弹道、被动与强化钩子
-import { DT, emit, norm, angleDiff, segPointDist, enemiesOf, getUnit, hasAug, clamp } from './core.js';
+import { DT, emit, norm, angleDiff, segPointDist, enemiesOf, getUnit, hasAug, augVal, clamp } from './core.js';
 import { applyStatus, recompute, addShield, absorbShield, shieldTotal, removeStatusKey } from './statusSystem.js';
 import { HEROES } from '../config/heroes/index.js';
 import { AUGMENT_BY_ID } from '../config/augments.js';
@@ -7,7 +7,7 @@ import { RULES } from '../protocol.js';
 import { castSpell } from './spells.js';
 import { SPELLS } from '../config/spells.js';
 import { fireArrow, stepLight, castAegis, aegisTick, aegisCheck, startLeap, fireBeam, splitDistOf, reachOf, cleanupArcher } from './shengshe.js';
-import { refineTick, releaseBlast, cancelCharge, launchTongue, stepTongue, doSpit, flameTick, flameSteer, cleanupUnit, isSwallowed } from './tuntian.js';
+import { isRefineFull, refineTick, releaseBlast, cancelCharge, launchTongue, stepTongue, doSpit, flameTick, flameSteer, cleanupUnit, isSwallowed } from './tuntian.js';
 
 export const SLOTS = ['basic', 's1', 's2', 's3', 'sp'];
 export const heroOf = u => HEROES[u.heroId];
@@ -81,8 +81,10 @@ function autoTarget(w, u, maxD) {
 
 export function cooldownFor(u, slot, sk) {
   let cd = sk.cd;
-  if (slot === 'basic' && hasAug(u, 'swiftBlade')) cd *= AUGMENT_BY_ID.swiftBlade.basicCdMult;
-  if (slot === 's1' && hasAug(u, 'agility')) cd = Math.max(0.5, cd - AUGMENT_BY_ID.agility.s1CdReduce);
+  if (slot === 'basic') cd *= augVal(u, 'swiftBlade', 'basicCdMult', 1) * augVal(u, 'rapidShot', 'basicCdMult', 1);
+  if (slot === 's1') cd = Math.max(0.5, cd - augVal(u, 'agility', 's1CdReduce') - augVal(u, 'roarMight', 'cdReduce'));
+  if (slot === 's2') cd = Math.max(0.5, cd - augVal(u, 'stanceMaster', 'cdReduce') - augVal(u, 'nimbleTongue', 'cdReduce'));
+  if (slot === 's3') cd = Math.max(0.5, cd - augVal(u, 'beamMaster', 'cdReduce'));
   if (slot === 'basic' && u.aegis) cd /= 1 + heroOf(u).skills[0].atkSpeed;     // 圣盾未破：攻速 +35%
   return cd;
 }
@@ -150,6 +152,7 @@ const round2 = v => Math.round(v * 100) / 100;
 export function tickUnitTimers(w, u, dt) {
   let rate = 1;
   if (hasAug(u, 'desperate') && u.hp / u.maxHp < AUGMENT_BY_ID.desperate.hpThreshold) rate = 1 / (1 - AUGMENT_BY_ID.desperate.cdr);
+  if (hasAug(u, 'quickCast')) rate *= 1 + AUGMENT_BY_ID.quickCast.rate;
   const fr = u.statuses.some(s => s.type === 'frenzy') ? 1 + SPELLS.frenzy.haste : 1;   // 狂暴：冷却加速
   for (const s of SLOTS) {
     if (s === 'basic') u.cds[s] = Math.max(0, u.cds[s] - dt * fr);
@@ -216,7 +219,7 @@ export function updateCasts(w) {
       case 'piercingWave':
         if (c.phase === 'windup' && c.t >= c.windup - 1e-9) {
           c.phase = 'recovery';
-          w.projectiles.push({ id: w.nextId++, kind: 'wave', slot: c.slot, team: u.teamId, owner: u.id, x: u.x, y: u.y, dirX: c.ax, dirY: c.ay, speed: sk.speed, range: sk.range, width: sk.width, travel: 0, hit: [] });
+          w.projectiles.push({ id: w.nextId++, kind: 'wave', slot: c.slot, team: u.teamId, owner: u.id, x: u.x, y: u.y, dirX: c.ax, dirY: c.ay, speed: sk.speed, range: sk.range + augVal(u, 'swordQi', 'rangeBonus'), width: sk.width, travel: 0, hit: [] });
           emit(w, { e: 'wave', u: u.id });
         } else if (c.phase === 'recovery' && c.t >= c.windup + (sk.recovery || 0.1) - 1e-9) u.cast = null;
         break;
@@ -259,8 +262,8 @@ function doBasicHit(w, u, c) {
   if (b.kind === 'lightArrow') { fireArrow(w, u, c); return; }
   const idx = u.combo.idx % 3;
   const pas = passiveOf(u);
-  const range = b.range + (stillWaterShielded(u) ? pas.rangeBonus : 0);
-  let dmg = b.hits[idx];
+  const range = b.range + (stillWaterShielded(u) ? pas.rangeBonus : 0) + augVal(u, 'bladeDance', 'rangeBonus');
+  let dmg = b.hits[idx] * (1 + augVal(u, 'bladeDance', 'basicDmg'));
   if (idx === 2 && hasAug(u, 'swiftBlade')) dmg += AUGMENT_BY_ID.swiftBlade.thirdBonus;
   const targets = coneTargets(w, u, c.ax, c.ay, range, b.coneDeg);
   emit(w, { e: 'swing', u: u.id, cb: idx, ax: round2(c.ax), ay: round2(c.ay), r: range, n: targets.length });
@@ -315,6 +318,7 @@ function damageMultOf(w, src, t) {
   let m = 1;
   if (src.statuses.some(s => s.type === 'frenzy')) m += SPELLS.frenzy.dmg;
   if (src.statuses.some(s => s.type === 'rune')) m += w.map.rune.dmgBonus;
+  if (hasAug(src, 'fullPower') && isRefineFull(src)) m += AUGMENT_BY_ID.fullPower.dmg;
   if (hasAug(src, 'honedEdge')) m += AUGMENT_BY_ID.honedEdge.dmg;
   if (hasAug(src, 'collapseAdapt') && Math.abs(Math.hypot(src.x, src.y) - w.match.zoneR) <= AUGMENT_BY_ID.collapseAdapt.edgeDist) m += AUGMENT_BY_ID.collapseAdapt.dmg;
   if (hasAug(src, 'shieldBreaker') && shieldTotal(t) > 0) m += AUGMENT_BY_ID.shieldBreaker.shieldedBonus;
@@ -353,6 +357,10 @@ export function dealDamage(w, src, t, base, type, opt = {}) {
     const before = src.hp; src.hp = Math.min(src.maxHp, src.hp + heal);
     if (src.hp - before >= 1) emit(w, { e: 'heal', u: src.id, a: Math.round(src.hp - before) });
   }
+  if (src && !src.dead && amt > 0 && opt.kind !== 'zone' && hasAug(src, 'vampirism')) {   // 嗜血本能
+    const before = src.hp; src.hp = Math.min(src.maxHp, src.hp + amt * AUGMENT_BY_ID.vampirism.lifesteal);
+    if (src.hp - before >= 1) emit(w, { e: 'heal', u: src.id, a: Math.round(src.hp - before) });
+  }
   const k = opt.kind === 'zone' ? 'zone' : opt.kind === 'devour' ? 'devour' : opt.kind === 'dot' ? 'burn' : opt.slam ? 'slam' : opt.exec ? 'exec' : type === 'true' ? 'true' : type === 'magic' ? 'magic' : 'phys';
   emit(w, { e: 'dmg', u: t.id, s: src ? src.id : 0, a: Math.round(amt), ab: Math.round(absorbed), k, x: Math.round(t.x), y: Math.round(t.y) });
   if (t.hp <= 1e-6) { kill(w, t, src); return amt; }
@@ -380,7 +388,7 @@ export function dashSweep(w, u, x0, y0, x1, y1, d) {
     if (c.hit.includes(t.id) || t.flags.untargetable) continue;
     if (segPointDist(t.x, t.y, x0, y0, x1, y1) <= sk.width / 2 + t.radius) {
       c.hit.push(t.id);
-      dealDamage(w, u, t, sk.dmg, 'phys', { kind: 'skill', slot: 's1' });
+      dealDamage(w, u, t, sk.dmg * augVal(u, 'thrustHunter', 'dmgMult', 1), 'phys', { kind: 'skill', slot: 's1' });
       applyStatus(w, t, { type: 'slow', key: 'slow_s1', pct: sk.slowPct, dur: sk.slowDur, src: u.id });
       if (!c.refunded) { c.refunded = true; u.cds.s1 = Math.max(0, u.cds.s1 - sk.refundOnHeroHit); emit(w, { e: 'refund', u: u.id, slot: 's1' }); }
       onHeroHit(w, u, t, { skill: true });
@@ -444,7 +452,7 @@ export function updateProjectiles(w) {
           const exec = t.hp / t.maxHp < sk.executeThreshold;
           dealDamage(w, owner, t, sk.dmg * (exec ? 1 + sk.executeBonus : 1), 'phys', { kind: 'skill', slot: p.slot, exec });
           applyStatus(w, t, { type: 'knockup', key: 'knockup', dur: sk.knockup, src: owner.id });
-          applyStatus(w, t, { type: 'amp', key: 'shred', pct: sk.shredPct, dur: sk.shredDur, src: owner.id });
+          applyStatus(w, t, { type: 'amp', key: 'shred', pct: sk.shredPct + augVal(owner, 'swordQi', 'shredBonus'), dur: sk.shredDur, src: owner.id });
           onHeroHit(w, owner, t, { skill: true });
         }
       }
@@ -474,7 +482,7 @@ export function processPending(w) {
       const ts = coneTargets(w, u, fx, fy, sk.counterRadius, sk.counterConeDeg);
       endStance(w, u, false);
       for (const t of ts) {
-        dealDamage(w, u, t, sk.counterDmg, 'phys', { kind: 'skill', slot: 's2' });
+        dealDamage(w, u, t, sk.counterDmg + augVal(u, 'stanceMaster', 'counterDmg'), 'phys', { kind: 'skill', slot: 's2' });
         if (t.dead) continue;
         const kd = norm(t.x - u.x, t.y - u.y);
         const kx = kd.d > 0 ? kd.x : fx, ky = kd.d > 0 ? kd.y : fy;

@@ -2,9 +2,10 @@
 import { DT, TICK_RATE, emit } from './core.js';
 import { HEROES, DEFAULT_HERO } from '../config/heroes/index.js';
 import { SPELLS, DEFAULT_SPELL } from '../config/spells.js';
-import { AUGMENTS } from '../config/augments.js';
+import { AUGMENTS, AUGMENT_BY_ID, augmentsFor, isExclusive } from '../config/augments.js';
 import { RULES } from '../protocol.js';
-import { applyStatus, recompute } from './statusSystem.js';
+import { applyStatus, recompute, addShield } from './statusSystem.js';
+import { hasAug } from './core.js';
 import { cleanupUnit } from './tuntian.js';
 
 export function safeRadius(map, t) {
@@ -50,7 +51,7 @@ export function setPrep(w, slot, { heroId, passiveId, spellId, ready } = {}) {
 
 export function createUnit(w, p, spawn) {
   const h = HEROES[p.heroId];
-  const fort = p.augments.includes('fortitude') ? 0.12 : 0;
+  const fort = p.augments.includes('fortitude') ? AUGMENT_BY_ID.fortitude.maxHpPct : 0;
   const maxHp = h.stats.maxHp * (1 + fort);
   const u = {
     id: w.nextId++, playerSlot: p.slot, teamId: p.teamId, heroId: p.heroId, passiveId: p.passiveId, spellId: p.spellId,
@@ -65,6 +66,7 @@ export function createUnit(w, p, spawn) {
     resource: h.refine ? h.refine.start : 0, devouredById: 0, devouredTargetId: 0, devourT: 0, digestT: 0, spitFlight: null, latch: null,
   };
   recompute(w, u);
+  if (hasAug(u, 'barrier')) addShield(w, u, AUGMENT_BY_ID.barrier.shield, AUGMENT_BY_ID.barrier.shieldDur, 'barrier');
   return u;
 }
 
@@ -133,7 +135,7 @@ export function updateRound(w) {
   if (m.roundTicks % every === 0) {
     const dps = zoneDps(map, m.roundTime - 1e-9);
     if (dps > 0) for (const u of w.units) {
-      if (!u.dead && !u.devouredById && !u.spitFlight && Math.hypot(u.x, u.y) > m.zoneR) w.fx.dealDamage(w, null, u, dps * map.zoneTickInterval, 'true', { kind: 'zone' });
+      if (!u.dead && !u.devouredById && !u.spitFlight && Math.hypot(u.x, u.y) > m.zoneR) w.fx.dealDamage(w, null, u, dps * map.zoneTickInterval * (hasAug(u, 'zoneWard') ? AUGMENT_BY_ID.zoneWard.zoneMult : 1), 'true', { kind: 'zone' });
     }
   }
   if (m.rune.state === 'pending' && m.roundTime >= map.rune.spawnAt - 1e-9) { m.rune.state = 'active'; emit(w, { e: 'runeSpawn' }); }
@@ -187,11 +189,22 @@ export function forfeit(w, loserTeam, reason = 'left') {
   emit(w, { e: 'matchEnd', win: m.winner, r: reason });
 }
 
-function rollOffer(w, p, exclude = []) {
-  let pool = AUGMENTS.filter(a => !p.augments.includes(a.id) && !exclude.includes(a.id)).map(a => a.id);
-  if (pool.length < RULES.augmentChoices) pool = AUGMENTS.filter(a => !p.augments.includes(a.id)).map(a => a.id);
-  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(w.rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
-  return pool.slice(0, RULES.augmentChoices);
+/**
+ * 抽取强化：候选 = 通用 ∪ 当前英雄专属，已拥有的不再出现（强化均不可叠加）。
+ * 每个名额以 50% 概率优先取专属（专属耗尽则取通用，反之亦然）；全程使用对局 RNG，服务端/本地一致。
+ */
+export function rollOffer(w, p, exclude = []) {
+  const all = augmentsFor(p.heroId).filter(a => !p.augments.includes(a.id));
+  let fresh = all.filter(a => !exclude.includes(a.id));
+  if (fresh.length < RULES.augmentChoices) fresh = all;          // 候选不足：允许重复刷新出的旧卡
+  const ex = fresh.filter(isExclusive).map(a => a.id), un = fresh.filter(a => !isExclusive(a)).map(a => a.id);
+  const take = arr => arr.splice(Math.floor(w.rng() * arr.length), 1)[0];
+  const out = [];
+  while (out.length < RULES.augmentChoices && (ex.length || un.length)) {
+    const wantEx = ex.length && (!un.length || w.rng() < 0.5);
+    out.push(take(wantEx ? ex : un));
+  }
+  return out;
 }
 
 export function startAugment(w) {

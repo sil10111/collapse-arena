@@ -1,6 +1,6 @@
 // 神圣射手：圣光箭分裂、圣盾庇佑、光翼跃迁圣印、天穹裁决光束、圣痕连射
 // 仅通过 w.fx.dealDamage 结算伤害，避免与 skillRunner 循环依赖
-import { DT, emit, norm, segPointDist, getUnit } from './core.js';
+import { DT, emit, norm, segPointDist, getUnit, augVal } from './core.js';
 import { applyStatus, addShield, removeStatusKey } from './statusSystem.js';
 import { HEROES } from '../config/heroes/index.js';
 
@@ -40,7 +40,7 @@ export function fireArrow(w, u, c) {
 
 function split(w, owner, p) {
   const b = SS().basic, pas = pasOf(owner);
-  const n = (pas && pas.shards) || b.shards, fan = ((pas && pas.fanDeg) || b.shardFanDeg) * Math.PI / 180;
+  const n = ((pas && pas.shards) || b.shards) + augVal(owner, 'shardSplit', 'extraShards'), fan = ((pas && pas.fanDeg) || b.shardFanDeg) * Math.PI / 180;
   const base = Math.atan2(p.dirY, p.dirX);
   for (let i = 0; i < n; i++) {
     const a = base - fan + (2 * fan * i) / (n - 1);
@@ -72,7 +72,7 @@ export function stepLight(w, p) {
     p.vol.hit.push(hitT.id);
     const parry = hitT.cast && hitT.cast.kind === 'counterStance' && !hitT.cast.countered;
     const hx = x0 + p.dirX * Math.max(0, best), hy = y0 + p.dirY * Math.max(0, best);
-    w.fx.dealDamage(w, owner, hitT, p.kind === 'arrow' ? b.dmg : b.shardDmg, 'magic', { kind: 'basic', shard: p.kind === 'shard' });
+    w.fx.dealDamage(w, owner, hitT, p.kind === 'arrow' ? b.dmg : b.shardDmg * augVal(owner, 'shardPower', 'shardMult', 1), 'magic', { kind: 'basic', shard: p.kind === 'shard' });
     if (parry) emit(w, { e: 'parry', u: hitT.id, s: owner.id, k: p.kind });
     onVolleyHit(w, owner, hitT, p.vol);
     emit(w, { e: 'projEnd', id: p.id, x: Math.round(hx), y: Math.round(hy), b: 0, h: 1 });
@@ -113,9 +113,10 @@ export const holyStacksOn = t => { let m = 0; if (t.holyHits) for (const k in t.
 export function castAegis(w, u) {
   const sk = SS().skills[0];
   u.shields = u.shields.filter(s => s.src !== 'aegis');
-  addShield(w, u, sk.shield, sk.dur, 'aegis');
-  applyStatus(w, u, { type: 'dmgReduce', key: 'aegis_dr', pct: sk.dmgReduce, dur: sk.dur, src: u.id });
-  u.aegis = { t: 0, dur: sk.dur };
+  const dur = sk.dur + augVal(u, 'aegisMaster', 'dur');
+  addShield(w, u, sk.shield + augVal(u, 'aegisMaster', 'shield'), dur, 'aegis');
+  applyStatus(w, u, { type: 'dmgReduce', key: 'aegis_dr', pct: sk.dmgReduce, dur, src: u.id });
+  u.aegis = { t: 0, dur };
   emit(w, { e: 'aegis', u: u.id });
 }
 export function endAegis(w, u, ok) {
@@ -144,19 +145,19 @@ export function aegisCheck(w, u) { if (u.aegis && !u.shields.some(s => s.src ===
 export function startLeap(w, u, c) {
   const sk = SS().skills[1];
   w.projectiles.push({ id: w.nextId++, kind: 'sigil', slot: 's2', team: u.teamId, owner: u.id, x: u.x, y: u.y, dirX: 0, dirY: 0,
-    speed: 0, range: sk.sigilDelay, width: sk.sigilR * 2, travel: 0, hit: [] });
+    speed: 0, range: sk.sigilDelay, width: (sk.sigilR + augVal(u, 'sigilMaster', 'radius')) * 2, travel: 0, hit: [] });
   u.dash = { kind: 'leap', dirX: c.ax, dirY: c.ay, speed: sk.speed, remaining: sk.dist, sweep: false, cast: c };
   emit(w, { e: 'leap', u: u.id, x: Math.round(u.x), y: Math.round(u.y), ax: r2(c.ax), ay: r2(c.ay) });
 }
 function stepSigil(w, p) {
   p.travel += DT;
   if (p.travel < p.range - 1e-9) return true;
-  const sk = SS().skills[1], R = p.width / 2;
+  const sk = SS().skills[1], R = p.width / 2, own = getUnit(w, p.owner);
   let n = 0;
   for (const t of w.units) {
     if (t.dead || t.teamId === p.team || t.flags.untargetable) continue;
     if (Math.hypot(t.x - p.x, t.y - p.y) <= R + t.radius) {
-      if (applyStatus(w, t, { type: 'root', key: 'sigil_root', dur: sk.rootDur, src: p.owner })) n++;
+      if (applyStatus(w, t, { type: 'root', key: 'sigil_root', dur: sk.rootDur + augVal(own, 'sigilMaster', 'rootBonus'), src: p.owner })) n++;
     }
   }
   emit(w, { e: 'sigil', u: p.owner, x: Math.round(p.x), y: Math.round(p.y), r: R, n });
@@ -175,8 +176,8 @@ export function fireBeam(w, u, c) {
   }
   emit(w, { e: 'beam', u: u.id, x0: Math.round(u.x), y0: Math.round(u.y), x1: Math.round(x1), y1: Math.round(y1), n: hits.length, b: cl.blocked ? 1 : 0 });
   for (const t of hits) {
-    w.fx.dealDamage(w, u, t, sk.dmg, 'magic', { kind: 'skill', slot: 's3' });
-    if (!t.dead) applyStatus(w, t, { type: 'holyMark', key: 'holyMark_' + u.id, pct: sk.markAmp, dur: sk.markDur, src: u.id });
+    w.fx.dealDamage(w, u, t, sk.dmg + augVal(u, 'beamMaster', 'dmg'), 'magic', { kind: 'skill', slot: 's3' });
+    if (!t.dead) applyStatus(w, t, { type: 'holyMark', key: 'holyMark_' + u.id, pct: sk.markAmp + augVal(u, 'beamMaster', 'markAmp'), dur: sk.markDur, src: u.id });
   }
 }
 

@@ -1,5 +1,5 @@
 // 状态/控制系统：优先级、韧性、递减、净化，以及每帧从零重算的派生能力标记
-import { emit, clamp } from './core.js';
+import { emit, clamp, hasAug } from './core.js';
 import { AUGMENT_BY_ID } from '../config/augments.js';
 import { HEROES } from '../config/heroes/index.js';
 import { MAPS } from '../config/maps.js';
@@ -104,7 +104,7 @@ export function applyStatus(w, u, st) {
 }
 
 function onHardCC(w, u) {
-  if (u.augments.includes('ironWill') && u.ironIcd <= 0) {
+  if (hasAug(u, 'ironWill') && u.ironIcd <= 0) {
     const a = AUGMENT_BY_ID.ironWill;
     addShield(w, u, a.ccShield, a.ccShieldDur, 'ironWill');
     u.ironIcd = a.icd;
@@ -179,8 +179,9 @@ export function recompute(w, u) {
   }
   // 霸体：清除已存在的硬控影响（防御性；正常情况下硬控在施加时已被拒绝）
   if (unstoppable) { stunned = false; rooted = false; silenced = false; disarmed = false; airborne = false; }
-  if (u.augments.includes('ironWill')) tenacity += AUGMENT_BY_ID.ironWill.tenacity;
-  if (u.augments.includes('agility')) haste += AUGMENT_BY_ID.agility.speed;
+  if (hasAug(u, 'ironWill')) tenacity += AUGMENT_BY_ID.ironWill.tenacity;
+  if (hasAug(u, 'agility')) haste += AUGMENT_BY_ID.agility.speed;
+  if (hasAug(u, 'fleetfoot')) haste += AUGMENT_BY_ID.fleetfoot.speed;
   if (u.passiveId === 'windMomentum' && u.windStacks > 0) {
     const p = HEROES[u.heroId].passives.find(x => x.id === 'windMomentum');
     haste += u.windStacks * p.speedPerStack;

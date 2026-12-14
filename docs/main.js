@@ -7,7 +7,7 @@ import { HEROES, HERO_LIST, DEFAULT_HERO } from './shared/config/heroes/index.js
 import { MAPS } from './shared/config/maps.js';
 import { SPELLS, SPELL_LIST, DEFAULT_SPELL } from './shared/config/spells.js';
 import { ICONS } from './icons.js';
-import { AUGMENT_BY_ID } from './shared/config/augments.js';
+import { AUGMENT_BY_ID, isExclusive } from './shared/config/augments.js';
 import { C2S, S2C, RULES } from './shared/protocol.js';
 import { Net, resolveServerUrl } from './net.js';
 import { Controls } from './controls.js';
@@ -494,7 +494,7 @@ function updateOverlay(v) {
     ov.innerHTML = `<div class="panel aug">
       <div class="panel-h"><b>${tie ? '平局' : won ? '回合胜利' : '回合失败'} · ${v.wins[s.myTeam]} : ${v.wins[1 - s.myTeam]}</b><span class="pill">${Math.ceil(v.pt)}s</span></div>
       <div class="sub">${me.pk ? '已选择，等待对手…' : '选择一项强化，带入后续回合'}</div>
-      <div class="augs">${me.of.map(id => { const a = AUGMENT_BY_ID[id]; const picked = me.au.includes(id); return `<button class="acard ${picked ? 'sel' : ''}" data-act="aug" data-id="${id}" ${me.pk ? 'disabled' : ''}><i>${a.icon}</i><b>${a.name}</b><span>${a.desc}</span></button>`; }).join('')}</div>
+      <div class="augs">${me.of.map(id => { const a = AUGMENT_BY_ID[id]; const picked = me.au.includes(id); return `<button class="acard ${picked ? 'sel' : ''}" data-act="aug" data-id="${id}" ${me.pk ? 'disabled' : ''}><i>${a.icon}</i><em class="atag ${isExclusive(a) ? 'ex' : ''}" style="--c:${isExclusive(a) ? (HEROES[a.heroes[0]] || {}).color : '#94a3b8'}">${isExclusive(a) ? a.heroes.map(h => HEROES[h].name).join('/') + '专属' : '通用'}</em><b>${a.name}</b><span>${a.desc}</span></button>`; }).join('')}</div>
       <div class="panel-f"><span class="muted">已拥有：${me.au.length ? me.au.map(id => AUGMENT_BY_ID[id].name).join('、') : '无'}</span>
         ${me.rr > 0 && !me.pk ? `<button class="btn" data-act="reroll">刷新（剩 ${me.rr} 次）</button>` : ''}</div>
     </div>`;

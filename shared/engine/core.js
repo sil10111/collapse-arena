@@ -1,4 +1,5 @@
 // 引擎基础工具：时间步长、确定性随机数、几何、事件
+import { AUGMENT_BY_ID } from '../config/augments.js';
 export const TICK_RATE = 30;
 export const DT = 1 / TICK_RATE;
 
@@ -47,6 +48,11 @@ export function getUnit(w, id) {
 export function enemiesOf(w, u) {
   return w.units.filter(o => o.teamId !== u.teamId && !o.dead);
 }
+/** 是否拥有某强化（英雄专属强化只对其所属英雄生效） */
 export function hasAug(u, id) {
-  return !!u && u.augments.includes(id);
+  if (!u || !u.augments.includes(id)) return false;
+  const a = AUGMENT_BY_ID[id];
+  return !a || a.heroes === 'all' || a.heroes.includes(u.heroId);
 }
+/** 取强化配置里的数值；未拥有时返回默认值 */
+export function augVal(u, id, key, def = 0) { return hasAug(u, id) ? AUGMENT_BY_ID[id][key] : def; }

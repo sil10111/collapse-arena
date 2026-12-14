@@ -1,5 +1,5 @@
 // 小技能执行：闪现（含技能改向）、狂暴、弱化、净化、疾跑
-import { emit, norm, enemiesOf } from './core.js';
+import { emit, norm, enemiesOf, augVal } from './core.js';
 import { SPELLS } from '../config/spells.js';
 import { applyStatus, cleanse, hasStatus, recompute } from './statusSystem.js';
 import { resolveStatic } from './physics.js';
@@ -31,7 +31,8 @@ export function castSpell(w, u, ax, ay) {
       ok = true; break;
   }
   if (!ok) return false;
-  u.cds.sp = w.debug.infiniteCd ? 0 : sp.cd; u.cdMax.sp = sp.cd;
+  const spCd = sp.cd * augVal(u, 'spellMaster', 'cdMult', 1);
+  u.cds.sp = w.debug.infiniteCd ? 0 : spCd; u.cdMax.sp = spCd;
   emit(w, { e: 'spell', u: u.id, id: sp.id, x: Math.round(u.x), y: Math.round(u.y) });
   return true;
 }

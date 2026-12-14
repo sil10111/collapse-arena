@@ -1,6 +1,6 @@
 // 吞天之兽机制：炼化资源、蓄力震退、舌袭→眩晕→吞噬→炼化→吐出、炼狱吐息
 // 仅通过 w.fx.dealDamage 结算伤害，避免与 skillRunner 循环依赖
-import { DT, emit, norm, angleDiff, segPointDist, getUnit, enemiesOf, clamp } from './core.js';
+import { DT, emit, norm, angleDiff, segPointDist, getUnit, enemiesOf, clamp, augVal } from './core.js';
 import { applyStatus, recompute, hasStatus } from './statusSystem.js';
 import { resolveStatic } from './physics.js';
 import { HEROES } from '../config/heroes/index.js';
@@ -21,7 +21,7 @@ export function refineTick(w, u, dt) {
   if (!R || u.dead) return;
   if (u.devouredTargetId) return;                    // 吞噬期间由 updateTuntian 消耗
   const was = u.resource;
-  u.resource = Math.min(R.max, u.resource + R.regen * dt);
+  u.resource = Math.min(R.max, u.resource + R.regen * augVal(u, 'refineBoost', 'regenMult', 1) * dt);
   if (was < R.max - 1e-6 && u.resource >= R.max - 1e-6) { u.resource = R.max; emit(w, { e: 'refineFull', u: u.id }); }
 }
 
@@ -53,9 +53,10 @@ export function releaseBlast(w, u, c) {
   const k = clamp(c.t / sk.chargeTime, 0, 1);
   const R = lerpArr(sk.radius, k), dist = lerpArr(sk.knockDist, k), dur = lerpArr(sk.knockDur, k), dmg = lerpArr(sk.dmg, k);
   const pas = passive(u);
-  const slamDmg = lerpArr(sk.slamDmg, k) * (pas && pas.slamBonus ? 1 + pas.slamBonus : 1), slamStun = lerpArr(sk.slamStun, k);
+  const slamDmg = lerpArr(sk.slamDmg, k) * (pas && pas.slamBonus ? 1 + pas.slamBonus : 1) * augVal(u, 'roarMight', 'slamMult', 1), slamStun = lerpArr(sk.slamStun, k);
   u.cast = null;
-  u.cds[c.slot] = w.debug.infiniteCd ? 0 : sk.cd; u.cdMax[c.slot] = sk.cd;
+  const cdv = Math.max(0.5, sk.cd - augVal(u, 'roarMight', 'cdReduce'));
+  u.cds[c.slot] = w.debug.infiniteCd ? 0 : cdv; u.cdMax[c.slot] = cdv;
   emit(w, { e: 'roar', u: u.id, x: Math.round(u.x), y: Math.round(u.y), r: Math.round(R), k: r2(k) });
   let n = 0;
   for (const e of enemiesOf(w, u)) {
@@ -121,7 +122,7 @@ export function stepTongue(w, p) {
 export function onTongueHit(w, u, t, travel) {
   const sk = skill(u, 's2');
   const k = clamp(travel / sk.range, 0, 1);
-  const stun = lerp(sk.stunMin, sk.stunMax, k);
+  const stun = lerp(sk.stunMin, sk.stunMax, k) + augVal(u, 'nimbleTongue', 'stunBonus');
   w.fx.dealDamage(w, u, t, sk.dmg, 'phys', { kind: 'skill', slot: 's2' });
   emit(w, { e: 'tongueHit', u: u.id, t: t.id, k: r2(k), x: Math.round(t.x), y: Math.round(t.y) });
   if (t.dead || u.dead) return;
@@ -199,7 +200,7 @@ function landSpit(w, t) {
   const sk = src ? skill(src, 's2') : HEROES.tuntian.skills.find(s => s.slot === 's2');
   emit(w, { e: 'spitLand', u: t.id, s: f.src, x: Math.round(t.x), y: Math.round(t.y), r: sk.spitRing });
   w.fx.dealDamage(w, src, t, sk.spitDmg, 'phys', { kind: 'skill', slot: 's2' });
-  if (!t.dead) applyStatus(w, t, { type: 'stun', key: 'spitStun', dur: sk.spitStun, src: f.src });
+  if (!t.dead) applyStatus(w, t, { type: 'stun', key: 'spitStun', dur: sk.spitStun + augVal(src, 'acidStomach', 'spitStun'), src: f.src });
 }
 
 /** 阶段 4 之后：舌头牵连 -> 吞噬、体内炼化、位置跟随、吐出飞行 */
@@ -229,7 +230,7 @@ export function updateTuntian(w) {
       t.x = u.x; t.y = u.y;
       while (u.digestT >= sk.digestTick - 1e-9 && !t.dead) {
         u.digestT -= sk.digestTick;
-        const amt = w.fx.dealDamage(w, u, t, sk.digestDps * sk.digestTick * (pas && pas.digestBonus ? 1 + pas.digestBonus : 1), 'phys', { kind: 'devour', bypass: true });
+        const amt = w.fx.dealDamage(w, u, t, sk.digestDps * sk.digestTick * (pas && pas.digestBonus ? 1 + pas.digestBonus : 1) * augVal(u, 'acidStomach', 'digestMult', 1), 'phys', { kind: 'devour', bypass: true });
         if (pas && pas.digestHeal && amt > 0 && !u.dead) {
           const before = u.hp; u.hp = Math.min(u.maxHp, u.hp + amt * pas.digestHeal);
           if (u.hp - before >= 1) emit(w, { e: 'heal', u: u.id, a: Math.round(u.hp - before) });
@@ -283,10 +284,10 @@ export function flameTick(w, u, c) {
     if (d > u.radius + e.radius && angleDiff(Math.atan2(dy, dx), a) > half + Math.asin(Math.min(1, e.radius / Math.max(d, 1)))) continue;
     if (!losClear(w, u.x, u.y, e.x, e.y)) continue;
     n++;
-    w.fx.dealDamage(w, u, e, sk.tickDmg, 'phys', { kind: 'skill', slot: c.slot });
+    w.fx.dealDamage(w, u, e, sk.tickDmg + augVal(u, 'moltenBreath', 'tickDmg'), 'phys', { kind: 'skill', slot: c.slot });
     if (e.dead) continue;
     const burning = e.statuses.some(s => s.key === 'burn');
-    applyStatus(w, e, { type: 'dot', key: 'burn', pct: sk.burnDps, dur: sk.burnDur, src: u.id, quiet: burning });
+    applyStatus(w, e, { type: 'dot', key: 'burn', pct: sk.burnDps * augVal(u, 'moltenBreath', 'burnMult', 1), dur: sk.burnDur + augVal(u, 'moltenBreath', 'burnDur'), src: u.id, quiet: burning });
     if (c.wide) {
       const sl = e.statuses.some(s => s.key === 'slow_flame');
       applyStatus(w, e, { type: 'slow', key: 'slow_flame', pct: sk.wide.slowPct, dur: sk.wide.slowDur, src: u.id, quiet: sl });
