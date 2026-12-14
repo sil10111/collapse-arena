@@ -61,6 +61,7 @@ export function createUnit(w, p, spawn) {
     aim: { x: spawn.x <= 0 ? 1 : -1, y: 0 }, buffer: null, bufQ: [], windStacks: 0, windTimer: 0,
     lastDamagedAt: w.time, stillArmed: true, dr: { count: 0, timer: 0 }, ironIcd: 0, nextBasicSlow: false,
     dead: false, stats: { dmg: 0 },
+    resist: h.stats.resist || 0, aegis: null, holyHits: {},
     resource: h.refine ? h.refine.start : 0, devouredById: 0, devouredTargetId: 0, devourT: 0, digestT: 0, spitFlight: null, latch: null,
   };
   recompute(w, u);

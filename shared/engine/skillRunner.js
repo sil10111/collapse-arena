@@ -6,6 +6,7 @@ import { AUGMENT_BY_ID } from '../config/augments.js';
 import { RULES } from '../protocol.js';
 import { castSpell } from './spells.js';
 import { SPELLS } from '../config/spells.js';
+import { fireArrow, stepLight, castAegis, aegisTick, aegisCheck, startLeap, fireBeam, splitDistOf, reachOf, cleanupArcher } from './shengshe.js';
 import { refineTick, releaseBlast, cancelCharge, launchTongue, stepTongue, doSpit, flameTick, flameSteer, cleanupUnit, isSwallowed } from './tuntian.js';
 
 export const SLOTS = ['basic', 's1', 's2', 's3', 'sp'];
@@ -82,6 +83,7 @@ export function cooldownFor(u, slot, sk) {
   let cd = sk.cd;
   if (slot === 'basic' && hasAug(u, 'swiftBlade')) cd *= AUGMENT_BY_ID.swiftBlade.basicCdMult;
   if (slot === 's1' && hasAug(u, 'agility')) cd = Math.max(0.5, cd - AUGMENT_BY_ID.agility.s1CdReduce);
+  if (slot === 'basic' && u.aegis) cd /= 1 + heroOf(u).skills[0].atkSpeed;     // 圣盾未破：攻速 +35%
   return cd;
 }
 
@@ -101,11 +103,11 @@ export function tryStart(w, u, slot, ax, ay, ph) {
   }
   if (u.cds[slot] > 1e-6 && !w.debug.infiniteCd) return false;
   if (slot === 'basic' ? !f.canAttack : !f.canCast) return false;
-  if (sk.kind === 'dashStrike' && !f.canDash) return false;
+  if ((sk.kind === 'dashStrike' || sk.kind === 'leap') && !f.canDash) return false;
   if (sk.kind === 'flameBreath' && !(u.resource >= sk.cost - 1e-6)) return false;   // 炼化不足 1 格
   let dir = norm(ax, ay);
   if (dir.d === 0) {
-    const t = autoTarget(w, u, slot === 'basic' ? 420 : 720);
+    const t = autoTarget(w, u, slot === 'basic' ? (sk.kind === 'lightArrow' ? reachOf(u) : 420) : (sk.kind === 'holyBeam' ? sk.length : 720));
     if (t) dir = norm(t.x - u.x, t.y - u.y);
     if (dir.d === 0) dir = { x: Math.cos(u.facing), y: Math.sin(u.facing) };
   }
@@ -128,7 +130,12 @@ export function tryStart(w, u, slot, ax, ay, ph) {
     emit(w, { e: 'cast', u: u.id, slot, ax: round2(dir.x), ay: round2(dir.y), wd: wide ? 1 : 0 });
     return true;
   }
-  const moveMult = kind === 'basic' ? sk.castMoveMult : kind === 'dashStrike' ? 0 : kind === 'counterStance' ? sk.moveMult : kind === 'tongue' ? 0.3 : (sk.castMoveMult ?? 0.2);
+  if (kind === 'holyShield') {
+    castAegis(w, u);
+    emit(w, { e: 'cast', u: u.id, slot, ax: round2(dir.x), ay: round2(dir.y) });
+    return true;
+  }
+  const moveMult = kind === 'basic' ? sk.castMoveMult : (kind === 'dashStrike' || kind === 'leap') ? 0 : kind === 'counterStance' ? sk.moveMult : kind === 'tongue' ? 0.3 : (sk.castMoveMult ?? 0.2);
   u.cast = { slot, kind, phase: kind === 'counterStance' ? 'active' : 'windup', t: 0, windup: sk.windup || 0, ax: dir.x, ay: dir.y, moveMult, hit: [], refunded: false, countered: false };
   emit(w, { e: 'cast', u: u.id, slot, ax: round2(dir.x), ay: round2(dir.y) });
   if (kind === 'counterStance') {
@@ -149,6 +156,7 @@ export function tickUnitTimers(w, u, dt) {
     else u.cds[s] = Math.max(0, u.cds[s] - dt * rate * fr);
   }
   refineTick(w, u, dt);
+  aegisTick(w, u, dt);
   if (u.combo.timer > 0) { u.combo.timer -= dt; if (u.combo.timer <= 0) { u.combo.timer = 0; u.combo.idx = 0; } }
   if (u.passiveId === 'stillWater' && u.stillArmed) {
     const p = passiveOf(u);
@@ -171,7 +179,7 @@ export function updateCasts(w) {
     if (u.dead || !u.cast) continue;
     const c = u.cast, f = u.flags;
     const sk = skillOf(u, c.slot);
-    const interrupted = f.stunned || (c.slot === 'basic' ? f.disarmed : (f.silenced || (c.kind === 'dashStrike' && f.rooted)));
+    const interrupted = f.stunned || (c.slot === 'basic' ? f.disarmed : (f.silenced || ((c.kind === 'dashStrike' || c.kind === 'leap') && f.rooted)));
     if (interrupted) {
       if (c.phase === 'windup') u.cds[c.slot] = 0;            // 前摇被打断：冷却回滚
       if (c.kind === 'chargeBlast') u.cds[c.slot] = Math.min(u.cds[c.slot], 1);
@@ -193,6 +201,14 @@ export function updateCasts(w) {
           u.dash = { kind: 's1', dirX: c.ax, dirY: c.ay, speed: sk.speed, remaining: sk.dist, sweep: true, cast: c };
           emit(w, { e: 'dash', u: u.id });
         } else if (c.phase === 'active' && !u.dash) u.cast = null;
+        break;
+      case 'leap':
+        if (c.phase === 'windup' && c.t >= c.windup - 1e-9) { c.phase = 'active'; startLeap(w, u, c); }
+        else if (c.phase === 'active' && !u.dash) u.cast = null;
+        break;
+      case 'holyBeam':
+        if (c.phase === 'windup' && c.t >= c.windup - 1e-9) { c.phase = 'recovery'; fireBeam(w, u, c); }
+        else if (c.phase === 'recovery' && c.t >= c.windup + (sk.recovery || 0.1) - 1e-9) u.cast = null;
         break;
       case 'counterStance':
         if (c.t >= sk.stance - 1e-9) endStance(w, u, true);
@@ -240,6 +256,7 @@ function coneTargets(w, u, ax, ay, range, coneDeg) {
 
 function doBasicHit(w, u, c) {
   const b = heroOf(u).basic;
+  if (b.kind === 'lightArrow') { fireArrow(w, u, c); return; }
   const idx = u.combo.idx % 3;
   const pas = passiveOf(u);
   const range = b.range + (stillWaterShielded(u) ? pas.rangeBonus : 0);
@@ -301,6 +318,7 @@ function damageMultOf(w, src, t) {
   if (hasAug(src, 'honedEdge')) m += AUGMENT_BY_ID.honedEdge.dmg;
   if (hasAug(src, 'collapseAdapt') && Math.abs(Math.hypot(src.x, src.y) - w.match.zoneR) <= AUGMENT_BY_ID.collapseAdapt.edgeDist) m += AUGMENT_BY_ID.collapseAdapt.dmg;
   if (hasAug(src, 'shieldBreaker') && shieldTotal(t) > 0) m += AUGMENT_BY_ID.shieldBreaker.shieldedBonus;
+  for (const s of t.statuses) if (s.type === 'holyMark' && s.src === src.id) { m += s.pct; break; }   // 圣痕：仅放大施加者的伤害
   if (src.statuses.some(s => s.type === 'weakened')) m *= 1 - SPELLS.weaken.enemyDmgDown;
   return m;
 }
@@ -313,6 +331,7 @@ export function dealDamage(w, src, t, base, type, opt = {}) {
   let amt = Number.isFinite(base) ? base : 0;
   if (src) amt *= damageMultOf(w, src, t);
   if (type !== 'true') amt *= t.flags.damageTakenMult;
+  if (type === 'magic') amt *= 1 - clamp(t.resist || 0, 0, 0.9);      // 法术伤害：法抗减免
   amt = Math.max(0, amt);
   let absorbed = 0;
   const sh = shieldTotal(t);
@@ -322,6 +341,7 @@ export function dealDamage(w, src, t, base, type, opt = {}) {
     absorbShield(t, raw);
     absorbed = raw;
     amt = Math.max(0, amt - raw / brk);
+    aegisCheck(w, t);                                       // 圣盾被打破：立即失去增益
   }
   t.hp = Math.max(0, t.hp - amt);
   t.lastDamagedAt = w.time;
@@ -333,7 +353,7 @@ export function dealDamage(w, src, t, base, type, opt = {}) {
     const before = src.hp; src.hp = Math.min(src.maxHp, src.hp + heal);
     if (src.hp - before >= 1) emit(w, { e: 'heal', u: src.id, a: Math.round(src.hp - before) });
   }
-  const k = opt.kind === 'zone' ? 'zone' : opt.kind === 'devour' ? 'devour' : opt.kind === 'dot' ? 'burn' : opt.slam ? 'slam' : opt.exec ? 'exec' : type === 'true' ? 'true' : 'phys';
+  const k = opt.kind === 'zone' ? 'zone' : opt.kind === 'devour' ? 'devour' : opt.kind === 'dot' ? 'burn' : opt.slam ? 'slam' : opt.exec ? 'exec' : type === 'true' ? 'true' : type === 'magic' ? 'magic' : 'phys';
   emit(w, { e: 'dmg', u: t.id, s: src ? src.id : 0, a: Math.round(amt), ab: Math.round(absorbed), k, x: Math.round(t.x), y: Math.round(t.y) });
   if (t.hp <= 1e-6) { kill(w, t, src); return amt; }
   if (src && src.teamId !== t.teamId && t.cast && t.cast.kind === 'counterStance' && !t.cast.countered && opt.kind !== 'zone' && opt.kind !== 'dot') {
@@ -345,6 +365,7 @@ export function dealDamage(w, src, t, base, type, opt = {}) {
 function kill(w, t, src) {
   t.hp = 0; t.dead = true; t.cast = null; t.dash = null; t.forced = null;
   cleanupUnit(w, t);
+  cleanupArcher(t);
   t.statuses = []; t.shields = []; t.windStacks = 0;
   recompute(w, t);
   emit(w, { e: 'death', u: t.id, s: src ? src.id : 0, x: Math.round(t.x), y: Math.round(t.y) });
@@ -368,6 +389,7 @@ export function dashSweep(w, u, x0, y0, x1, y1, d) {
 }
 
 export function onDashEnd(w, u, interrupted, d) {
+  if (d.kind === 'leap' && u.cast && u.cast === d.cast) u.cast = null;
   if (d.kind === 's1') {
     if (u.cast && u.cast === d.cast) u.cast = null;
     if (!interrupted && hasAug(u, 'blinkStep')) {
@@ -398,6 +420,7 @@ export function updateProjectiles(w) {
   const keep = [];
   for (const p of w.projectiles) {
     if (p.kind === 'tongue') { if (stepTongue(w, p)) keep.push(p); continue; }
+    if (p.kind === 'arrow' || p.kind === 'shard' || p.kind === 'sigil') { if (stepLight(w, p)) keep.push(p); continue; }
     const owner = getUnit(w, p.owner);
     const step = p.speed * DT;
     let len = Math.min(step, p.range - p.travel);

@@ -70,13 +70,14 @@ export function aiThink(ai, w) {
   }
   const act = (slot, x, y, ph) => out.acts.push(ph ? { slot, ax: x, ay: y, seq: ++ai.seq, ph } : { slot, ax: x, ay: y, seq: ++ai.seq });
   const ready = s => me.cds[s] <= 0 && !me.cast && !me.dash;
-  const tt = me.heroId === 'tuntian';
+  const tt = me.heroId === 'tuntian', ss = me.heroId === 'shengshe';
+  if (ss && myR <= zr - 70) { const k = thinkShengshe(ai, w, me, en, { dir, d, ax, ay, act, ready }); mx = k.mx; my = k.my; }
   if (tt) { thinkTuntian(ai, w, me, en, { dir, d, ax, ay, act, ready }); if (me.devouredTargetId) { mx = dir.x * 0.3; my = dir.y * 0.3; } }
   const ec = en.cast;
   const threat = ec && (ec.phase === 'windup' || ec.phase === 'active') && ec.kind !== 'counterStance' &&
-    d < (ec.slot === 's3' ? 560 : ec.slot === 's1' ? 400 : 175);
+    d < (ec.slot === 's3' ? (en.heroId === 'shengshe' ? 1150 : 560) : ec.slot === 's1' ? 400 : en.heroId === 'shengshe' ? 700 : 175);
   const enInStance = ec && ec.kind === 'counterStance';
-  if (tt) { /* 吞天之兽技能已在 thinkTuntian 中决策 */ }
+  if (tt || ss) { /* 吞天之兽 / 神圣射手技能已在各自的 think 中决策 */ }
   else if (threat && ready('s2') && me.flags.canCast && rng() < lv.blockChance) act('s2', 0, 0);
   else if (threat && ec.slot === 's3' && rng() < lv.dodgeChance) { mx = -dir.y * ai.strafe; my = dir.x * ai.strafe; }
   else if (enInStance && rng() < lv.aggression) { mx = -dir.x; my = -dir.y; }   // 不打架势中的对手
@@ -103,6 +104,31 @@ export function aiThink(ai, w) {
   out.mx = mx; out.my = my; out.ax = ax; out.ay = ay;
   ai.input = { mx, my, ax, ay, acts: [] };
   return out;
+}
+
+/** 神圣射手 AI：保持距离风筝、受威胁开盾、被近身时向外跃迁、对手被控或对齐时放光束；返回移动向量 */
+function thinkShengshe(ai, w, me, en, { dir, d, ax, ay, act, ready }) {
+  const lv = ai.lv, rng = ai.rng, H = HEROES.shengshe;
+  const reach = H.basic.splitDist + H.basic.shardRange + (me.aegis ? H.skills[0].rangeBonus : 0);
+  const want = Math.min(reach - 60, 470);
+  const radial = d > want + 40 ? 1 : d < want - 70 ? -1 : 0;
+  const tang = 0.55;
+  let mx = dir.x * radial - dir.y * ai.strafe * tang, my = dir.y * radial + dir.x * ai.strafe * tang;
+  if (!(me.flags.canCast || me.flags.canAttack) || en.flags.untargetable) return { mx, my };
+  const ec = en.cast;
+  const threatened = d < 230 || (ec && ec.phase !== 'recovery' && d < 520) || me.hp / me.maxHp < 0.5 && d < 400;
+  const enCC = en.flags.stunned || en.flags.rooted || en.flags.airborne || en.flags.slowPct > 0.25;
+  const inStance = ec && ec.kind === 'counterStance';
+  if (threatened && ready('s1') && rng() < lv.blockChance + 0.2) act('s1', 0, 0);
+  else if (d < 200 && ready('s2') && rng() < lv.dodgeChance + 0.2) {
+    // 向远离对手、尽量朝场地中心的方向跃迁（圣印留在原地定身追击者）
+    const c = Math.hypot(me.x, me.y) > 1 ? { x: -me.x / Math.hypot(me.x, me.y), y: -me.y / Math.hypot(me.x, me.y) } : { x: 0, y: 0 };
+    const v = norm(-dir.x + c.x * 0.6, -dir.y + c.y * 0.6);
+    act('s2', v.d > 0 ? v.x : -dir.x, v.d > 0 ? v.y : -dir.y);
+  } else if (d < H.skills[2].length - 80 && ready('s3') && !inStance && (enCC || en.flags.moveSpeed < 200 || rng() < 0.25 * lv.aggression)) act('s3', ax, ay);
+  else if (d < reach - 30 && ready('basic') && !(inStance && rng() < lv.aggression)) act('basic', ax, ay);
+  if (me.cast && me.cast.kind === 'holyBeam') { mx *= 0.3; my *= 0.3; }
+  return { mx, my };
 }
 
 /** 吞天之兽 AI：蓄力震退（贴墙更优先）、舌袭吞噬 -> 朝外墙/石柱吐出、炼狱吐息 */

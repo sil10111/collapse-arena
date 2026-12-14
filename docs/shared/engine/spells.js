@@ -71,10 +71,10 @@ function doFlash(w, u, sp, ax, ay) {
     c.ax = aim.x; c.ay = aim.y; c.redirected = true; u.facing = Math.atan2(aim.y, aim.x);
     if (c.kind === 'flameBreath') u.aim = { x: aim.x, y: aim.y };
     emit(w, { e: 'redirect', u: u.id, slot: c.slot, ax: r2(aim.x), ay: r2(aim.y), x: Math.round(u.x), y: Math.round(u.y), x0: Math.round(x0), y0: Math.round(y0) });
-  } else if (u.dash && u.dash.kind === 's1') {
+  } else if (u.dash && (u.dash.kind === 's1' || u.dash.kind === 'leap')) {   // 突进 / 跃迁途中：改沿新方向
     u.dash.dirX = aim.x; u.dash.dirY = aim.y; u.facing = Math.atan2(aim.y, aim.x);
     if (u.dash.cast) { u.dash.cast.ax = aim.x; u.dash.cast.ay = aim.y; }
-    emit(w, { e: 'redirect', u: u.id, slot: 's1', ax: r2(aim.x), ay: r2(aim.y), x: Math.round(u.x), y: Math.round(u.y), x0: Math.round(x0), y0: Math.round(y0) });
+    emit(w, { e: 'redirect', u: u.id, slot: u.dash.kind === 'leap' ? 's2' : 's1', ax: r2(aim.x), ay: r2(aim.y), x: Math.round(u.x), y: Math.round(u.y), x0: Math.round(x0), y0: Math.round(y0) });
   } else if (u.dash && u.dash.kind === 'lunge') {      // 普攻第三段前踏中：前踏改沿新方向
     u.dash.dirX = aim.x; u.dash.dirY = aim.y; u.facing = Math.atan2(aim.y, aim.x);
     emit(w, { e: 'redirect', u: u.id, slot: 'basic', ax: r2(aim.x), ay: r2(aim.y), x: Math.round(u.x), y: Math.round(u.y), x0: Math.round(x0), y0: Math.round(y0) });

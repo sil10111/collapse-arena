@@ -18,8 +18,8 @@ const MEL = [
   [[0, 67, 3], [3, 72, 3], [6, 76, 2], [8, 79, 3], [11, 76, 2], [13, 74, 3]],
   [[0, 74, 3], [3, 71, 3], [6, 67, 2], [8, 69, 2], [10, 71, 2], [12, 74, 4]],
 ];
-const DUCK = { hit: 0.78, wallSlam: 0.5, clang: 0.6, counterSlash: 0.6, wave: 0.65, dash: 0.75, burst: 0.65, flash: 0.65, frenzy: 0.55, weaken: 0.55, cleanse: 0.6, sprint: 0.7, swing: 0.85, roar: 0.5, gulp: 0.6, spitLand: 0.6, flame: 0.75, death: 0.5, win: 0.6, lose: 0.6, fight: 0.6 };
-const MIN_GAP = { hit: 0.05, zone: 0.4, click: 0.03, stack: 0.05, immune: 0.15, shield: 0.1, digest: 0.2, burn: 0.3, ttCharge: 0.2, flame: 0.2, refine: 0.3 };
+const DUCK = { hit: 0.78, wallSlam: 0.5, clang: 0.6, counterSlash: 0.6, wave: 0.65, dash: 0.75, burst: 0.65, flash: 0.65, frenzy: 0.55, weaken: 0.55, cleanse: 0.6, sprint: 0.7, swing: 0.85, roar: 0.5, gulp: 0.6, spitLand: 0.6, flame: 0.75, beam: 0.55, aegisBreak: 0.65, holyBurst: 0.7, sigil: 0.75, death: 0.5, win: 0.6, lose: 0.6, fight: 0.6 };
+const MIN_GAP = { hit: 0.05, zone: 0.4, click: 0.03, stack: 0.05, immune: 0.15, shield: 0.1, digest: 0.2, burn: 0.3, ttCharge: 0.2, flame: 0.2, refine: 0.3, arrow: 0.06, split: 0.06, holyStack: 0.08 };
 
 export class AudioEngine {
   constructor() {
@@ -282,6 +282,18 @@ export class AudioEngine {
     this.noise({ type: 'lowpass', f: 300, f2: 700, dur: 1.6, vol: 0.22, att: 0.08 });
     this.tone({ f: 80, f2: 60, dur: 1.4, vol: 0.12, type: 'sawtooth', lp: 300, att: 0.1 });
   }
+  // —— 神圣射手 ——
+  s_arrow() { this.tone({ f: 1500, f2: 2400, dur: 0.09, vol: 0.12, type: 'triangle' }); this.noise({ type: 'highpass', f: 3200, dur: 0.07, vol: 0.1 }); }
+  s_split() { [1760, 2217, 2637].forEach((f, i) => this.tone({ f, dur: 0.12, vol: 0.05, at: i * 0.018, type: 'triangle' })); }
+  s_aegis() { this.bell(880, [1, 2, 3], 0.7, 0.12, 0.02); this.tone({ f: 440, f2: 660, dur: 0.3, vol: 0.12, type: 'triangle' }); }
+  s_aegisBreak() { this.noise({ type: 'highpass', f: 2500, f2: 800, dur: 0.28, vol: 0.32 }); [1320, 990, 740].forEach((f, i) => this.tone({ f, dur: 0.12, vol: 0.1, at: i * 0.04, type: 'square', lp: 3000 })); }
+  s_aegisEnd() { this.bell(1320, [1, 1.5], 0.5, 0.06, 0.15); }
+  s_leap() { this.noise({ type: 'bandpass', f: 900, f2: 3000, q: 1.2, dur: 0.22, vol: 0.28 }); this.tone({ f: 500, f2: 1400, dur: 0.18, vol: 0.12, type: 'triangle' }); }
+  s_sigil() { this.thump(0.5, 260, 120, 0.2); this.bell(660, [1, 2.01], 0.6, 0.12, 0.25); }
+  s_beamCharge() { this.tone({ f: 300, f2: 1600, dur: 0.6, vol: 0.14, type: 'sawtooth', lp: 2400, att: 0.05 }); this.tone({ f: 600, f2: 3200, dur: 0.6, vol: 0.06, type: 'triangle', att: 0.05 }); }
+  s_beam() { this.noise({ type: 'bandpass', f: 2400, f2: 600, q: 0.8, dur: 0.5, vol: 0.4 }); this.tone({ f: 1200, f2: 300, dur: 0.45, vol: 0.2, type: 'sawtooth', lp: 3000 }); this.thump(0.6, 150, 50, 0.3); }
+  s_holyStack() { this.tone({ f: 1975, dur: 0.12, vol: 0.06, type: 'triangle' }); }
+  s_holyBurst() { this.bell(1046, [1, 1.5, 2], 0.6, 0.16, 0.3); this.noise({ type: 'highpass', f: 1800, dur: 0.18, vol: 0.2 }); }
   s_burn() { this.noise({ type: 'highpass', f: 2600, dur: 0.05, vol: 0.12 }); this.noise({ type: 'bandpass', f: 1800, q: 3, dur: 0.04, vol: 0.08, at: 0.05 }); }
   s_refine() { [784, 1175, 1568].forEach((f, i) => this.tone({ f, dur: 0.5, vol: 0.09, at: i * 0.06, type: 'triangle' })); this.bell(1568, [1, 1.5], 0.6, 0.05, 0.18); }
   s_heal() { this.tone({ f: 880, f2: 1320, dur: 0.12, vol: 0.05, type: 'triangle' }); }

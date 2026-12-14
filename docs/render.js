@@ -153,7 +153,18 @@ export class Renderer {
     const ctx = this.ctx, s = this.cam.s, p = this.ws(u.x, u.y), col = this.col(u, me);
     const hero = HEROES[u.h];
     const ang = Math.atan2(c.ay, c.ax);
-    if (c.k === 'chargeBlast') {          // 吞天：蓄力扩散预警环
+    if (c.k === 'holyBeam' && c.p === 'windup') {   // 神圣射手：天穹裁决预警线（随蓄力变亮、收窄）
+      const sk = hero.skills[2], k = Math.min(1, c.t / sk.windup), L = beamLen(u.x, u.y, c.ax, c.ay, sk.length) * s, W = sk.width * s;
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(ang);
+      ctx.fillStyle = `rgba(253,230,138,${0.07 + 0.13 * k})`; ctx.fillRect(0, -W / 2, L, W);
+      ctx.strokeStyle = `rgba(253,230,138,${0.35 + 0.5 * k})`; ctx.lineWidth = 1.5; ctx.setLineDash([10, 8]); ctx.lineDashOffset = -t * 0.06;
+      ctx.beginPath(); ctx.moveTo(0, -W / 2); ctx.lineTo(L, -W / 2); ctx.moveTo(0, W / 2); ctx.lineTo(L, W / 2); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = `rgba(255,251,235,${0.4 + 0.6 * k})`; ctx.fillRect(0, -1.5 * (1 + k), L * k, 3 * (1 + k));
+      ctx.beginPath(); ctx.arc(0, 0, (8 + 10 * k) * s, 0, TAU); ctx.fillStyle = `rgba(254,243,199,${0.3 + 0.5 * k})`; ctx.fill();
+      ctx.restore();
+    } else if (c.k === 'leap' && c.p === 'windup') {
+      this.lineRect(p, ang, hero.skills[1].dist * s, 30 * s, '#5eead4', 1);
+    } else if (c.k === 'chargeBlast') {          // 吞天：蓄力扩散预警环
       const sk = hero.skills[0], k = Math.min(1, c.t / sk.chargeTime), R = (sk.radius[0] + (sk.radius[1] - sk.radius[0]) * k) * s;
       const g = ctx.createRadialGradient(p.x, p.y, R * 0.3, p.x, p.y, R);
       g.addColorStop(0, 'rgba(245,158,11,0)'); g.addColorStop(1, `rgba(245,158,11,${0.08 + 0.14 * k})`);
@@ -285,6 +296,22 @@ export class Renderer {
       return;
     }
     if (u.h === 'tuntian' && aim.slot === 's3') { const sk = hero.skills[2], wide = (u.rs || 0) < 3 - 1e-6; this.cone(p, ang, (wide ? sk.wide.range : sk.range) * s, wide ? sk.wide.coneDeg : sk.coneDeg, aim.cancel ? '#94a3b8' : '#fb923c', 0.10, 0.6); return; }
+    if (u.h === 'shengshe') {      // 神圣射手：主箭 -> 分裂扇形 / 跃迁落点+圣印 / 光束
+      const ctx = this.ctx, c2 = aim.cancel ? '#94a3b8' : '#fde68a';
+      if (aim.slot === 'basic') {
+        const b = hero.basic, sc = u.pa === 'scatterMastery', D = b.splitDist + (u.ag > 0 ? hero.skills[0].rangeBonus : 0) - (sc ? 60 : 0);
+        const n = sc ? 4 : b.shards, fan = (sc ? 24 : b.shardFanDeg) * Math.PI / 180, q = { x: p.x + Math.cos(ang) * D * s, y: p.y + Math.sin(ang) * D * s };
+        ctx.strokeStyle = hexA(c2, 0.75); ctx.lineWidth = 2; ctx.setLineDash([8, 6]); ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
+        ctx.strokeStyle = hexA(c2, 0.45);
+        for (let i = 0; i < n; i++) { const a = ang - fan + 2 * fan * i / (n - 1); ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x + Math.cos(a) * b.shardRange * s, q.y + Math.sin(a) * b.shardRange * s); ctx.stroke(); }
+        ctx.setLineDash([]); ctx.beginPath(); ctx.arc(q.x, q.y, 6, 0, TAU); ctx.fillStyle = hexA(c2, 0.9); ctx.fill();
+      } else if (aim.slot === 's2') {
+        const sk = hero.skills[1]; this.lineRect(p, ang, sk.dist * s, 26 * s, aim.cancel ? col : '#5eead4', 0);
+        ctx.beginPath(); ctx.arc(p.x, p.y, sk.sigilR * s, 0, TAU); ctx.setLineDash([6, 5]); ctx.strokeStyle = hexA(aim.cancel ? '#94a3b8' : '#5eead4', 0.7); ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
+      } else if (aim.slot === 's3') { const sk = hero.skills[2]; this.lineRect(p, ang, beamLen(u.x, u.y, aim.dx, aim.dy, sk.length) * s, sk.width * s, aim.cancel ? col : '#fbbf24', 0); }
+      if (aim.cancel) { ctx.fillStyle = '#e2e8f0'; ctx.font = '700 13px system-ui'; ctx.textAlign = 'center'; ctx.fillText('松手取消', p.x, p.y - 60 * s); }
+      return;
+    }
     if (aim.slot === 'basic') { this.cone(p, ang, hero.basic.range * s, hero.basic.coneDeg, col, 0.10, 0.6); return; }
     const sk = hero.skills.find(x => x.slot === aim.slot);
     if (!sk) return;
@@ -296,6 +323,30 @@ export class Renderer {
 
   drawProjectile(pr, me, state, t) {
     const ctx = this.ctx, s = this.cam.s, p = this.ws(pr.x, pr.y);
+    if (pr.k === 'sigil') {   // 光翼圣印：延迟期间逐渐填满的定身圈
+      const R = pr.w / 2 * s, k = Math.min(1, pr.tr / Math.max(0.01, pr.rg)), col = pr.tm === me.team ? '#5eead4' : '#fb7185';
+      ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, TAU); ctx.fillStyle = hexA(col, 0.06 + 0.16 * k); ctx.fill();
+      ctx.strokeStyle = hexA(col, 0.85); ctx.lineWidth = 2.5; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.arc(p.x, p.y, R, -Math.PI / 2, -Math.PI / 2 + TAU * k); ctx.closePath(); ctx.fillStyle = hexA('#fde68a', 0.22); ctx.fill();
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate((t || 0) * 0.002); ctx.strokeStyle = hexA('#fde68a', 0.7); ctx.lineWidth = 1.5;
+      ctx.beginPath(); for (let i = 0; i < 6; i++) { const a = i * TAU / 6; const xx = Math.cos(a) * R * 0.62, yy = Math.sin(a) * R * 0.62; if (i) ctx.lineTo(xx, yy); else ctx.moveTo(xx, yy); } ctx.closePath(); ctx.stroke();
+      ctx.beginPath(); for (let i = 0; i < 3; i++) { const a = i * TAU / 3 - Math.PI / 2; ctx.lineTo(Math.cos(a) * R * 0.62, Math.sin(a) * R * 0.62); } ctx.closePath(); ctx.stroke();
+      ctx.restore();
+      return;
+    }
+    if (pr.k === 'arrow' || pr.k === 'shard') {   // 圣光箭 / 碎片：金白光矢 + 拖尾
+      const ang = Math.atan2(pr.dy, pr.dx), main = pr.k === 'arrow', L = (main ? 26 : 14) * Math.max(0.7, s), tl = Math.min(pr.tr, main ? 120 : 70) * s;
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(ang);
+      const g = ctx.createLinearGradient(-tl, 0, 0, 0); g.addColorStop(0, 'rgba(253,230,138,0)'); g.addColorStop(1, main ? 'rgba(253,230,138,0.55)' : 'rgba(253,230,138,0.4)');
+      ctx.fillStyle = g; ctx.fillRect(-tl, main ? -3 : -2, tl, main ? 6 : 4);
+      ctx.shadowColor = '#fde68a'; ctx.shadowBlur = main ? 14 : 8;
+      ctx.beginPath(); ctx.moveTo(L * 0.6, 0); ctx.lineTo(-L * 0.4, -(main ? 5 : 3.5)); ctx.lineTo(-L * 0.2, 0); ctx.lineTo(-L * 0.4, main ? 5 : 3.5); ctx.closePath();
+      ctx.fillStyle = main ? '#fffbeb' : '#fde68a'; ctx.fill();
+      ctx.shadowBlur = 0;
+      if (pr.tm !== me.team) { ctx.strokeStyle = 'rgba(251,113,133,0.9)'; ctx.lineWidth = 1.5; ctx.stroke(); }
+      ctx.restore();
+      return;
+    }
     if (pr.k === 'tongue') {   // 弹性舌头：从兽口连到舌尖
       const o = state && state.u.find(u => u.id === pr.o);
       if (o) this.tongueLine(this.ws(o.x, o.y), p, t || 0, 0.6);
@@ -379,6 +430,33 @@ export class Renderer {
     if (u.sh > 0) { ctx.beginPath(); ctx.arc(p.x, y, r * 1.15 + 3 * s, 0, TAU); ctx.fillStyle = 'rgba(226,232,240,0.12)'; ctx.fill(); ctx.strokeStyle = 'rgba(226,232,240,0.7)'; ctx.lineWidth = 1.5; ctx.stroke(); }
   }
 
+  /** 神圣射手：金白菱形身躯 + 弓弧；圣盾未破时外圈金蓝护盾环 + 增益刻度 */
+  drawArcher(u, me, t, p, y, r, col) {
+    const ctx = this.ctx, s = this.cam.s;
+    const f = u.c && u.c.ax !== undefined ? Math.atan2(u.c.ay, u.c.ax) : u.f;
+    if (u.ag > 0) {   // 圣盾庇佑
+      const pul = 0.75 + 0.25 * Math.sin(t * 0.012), R = r + 13 * s;
+      const g = ctx.createRadialGradient(p.x, y, r, p.x, y, R + 4 * s); g.addColorStop(0, 'rgba(147,197,253,0)'); g.addColorStop(1, `rgba(147,197,253,${0.28 * pul})`);
+      ctx.beginPath(); ctx.arc(p.x, y, R + 4 * s, 0, TAU); ctx.fillStyle = g; ctx.fill();
+      ctx.beginPath(); ctx.arc(p.x, y, R, 0, TAU); ctx.strokeStyle = `rgba(191,219,254,${0.9 * pul})`; ctx.lineWidth = 3; ctx.stroke();
+      ctx.beginPath(); ctx.arc(p.x, y, R + 5 * s, -Math.PI / 2, -Math.PI / 2 + TAU * Math.min(1, u.ag / 4)); ctx.strokeStyle = '#fde68a'; ctx.lineWidth = 2.5; ctx.stroke();
+      for (let i = 0; i < 6; i++) { const a = i * TAU / 6 + t * 0.002; ctx.beginPath(); ctx.moveTo(p.x + Math.cos(a) * (R - 4 * s), y + Math.sin(a) * (R - 4 * s)); ctx.lineTo(p.x + Math.cos(a) * (R + 2 * s), y + Math.sin(a) * (R + 2 * s)); ctx.strokeStyle = 'rgba(254,243,199,0.9)'; ctx.lineWidth = 2; ctx.stroke(); }
+    }
+    ctx.save(); ctx.translate(p.x, y); ctx.rotate(f);
+    ctx.beginPath(); ctx.moveTo(r * 1.05, 0); ctx.lineTo(0, r * 0.95); ctx.lineTo(-r * 0.95, 0); ctx.lineTo(0, -r * 0.95); ctx.closePath();
+    ctx.fillStyle = u.tm === me.team ? '#2b2410' : '#3a1220'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = col; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(r * 0.5, 0); ctx.lineTo(0, r * 0.45); ctx.lineTo(-r * 0.45, 0); ctx.lineTo(0, -r * 0.45); ctx.closePath(); ctx.fillStyle = 'rgba(253,230,138,0.85)'; ctx.fill();
+    // 弓：前方弧线 + 弦 + 光矢
+    const draw = u.c && u.c.k === 'basic' && u.c.p === 'windup' ? 0.6 : u.c && u.c.k === 'holyBeam' ? 1 : 0;
+    ctx.beginPath(); ctx.arc(r * 0.35, 0, r * 1.15, -1.05, 1.05); ctx.strokeStyle = '#fef3c7'; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.stroke();
+    const bx = r * 0.35 + Math.cos(1.05) * r * 1.15, by = Math.sin(1.05) * r * 1.15, pull = r * (0.2 + 0.5 * draw);
+    ctx.beginPath(); ctx.moveTo(bx, -by); ctx.lineTo(bx - pull, 0); ctx.lineTo(bx, by); ctx.strokeStyle = 'rgba(254,243,199,0.7)'; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(bx - pull, 0); ctx.lineTo(r * 1.75, 0); ctx.strokeStyle = '#fde68a'; ctx.lineWidth = 2.2; ctx.stroke();
+    ctx.restore();
+    if (u.id === me.unitId) { ctx.beginPath(); ctx.arc(p.x, y, r * 0.2, 0, TAU); ctx.fillStyle = hexA(col, 0.8); ctx.fill(); }
+    if (u.sh > 0 && !(u.ag > 0)) { ctx.beginPath(); ctx.arc(p.x, y, r + 4 * s, 0, TAU); ctx.fillStyle = 'rgba(226,232,240,0.12)'; ctx.fill(); ctx.strokeStyle = 'rgba(226,232,240,0.7)'; ctx.lineWidth = 1.5; ctx.stroke(); }
+  }
+
   drawUnit(u, me, t, state) {
     const ctx = this.ctx, s = this.cam.s, p = this.ws(u.x, u.y), r = u.r * s, col = this.col(u, me);
     this.myTeam = me.team;
@@ -421,6 +499,7 @@ export class Renderer {
       for (let i = 0; i < 6; i++) { const ph = ((t * 0.0015 + i / 6) % 1), a = i * 2.4; ctx.beginPath(); ctx.arc(p.x + Math.cos(a) * r * 0.8, y - ph * 34 * s + Math.sin(a) * r * 0.3, (3.2 - ph * 2.2) * Math.max(0.7, s), 0, TAU); ctx.fillStyle = hexA(ph < 0.5 ? '#fbbf24' : '#f97316', 0.9 * (1 - ph)); ctx.fill(); }
     }
     if (u.h === 'tuntian') { this.drawBeast(u, me, t, p, y, r, col, state); return; }
+    if (u.h === 'shengshe') { this.drawArcher(u, me, t, p, y, r, col); return; }
     // 本体
     ctx.beginPath(); ctx.arc(p.x, y, r, 0, TAU);
     ctx.fillStyle = u.tm === me.team ? '#0c2a3d' : '#3a1220'; ctx.fill();
@@ -460,6 +539,8 @@ export class Renderer {
     const beast = u.h === 'tuntian';
     const bw = 58, bh = 6, x = p.x - bw / 2, y = p.y - u.r * s * (beast ? 1.3 : 1) - (beast ? 30 : 22) - lift;
     if (beast) this.drawRefineBar(u, me, t, p.x, y + bh + 5, state);
+    if (u.hm > 0 || (state && state.u.some(o => o.pa === 'holyChain' && o.tm !== u.tm))) this.drawHolyPips(u, p.x, y - 16, t);
+    if (u.ag > 0) { ctx.font = '700 10px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(2,6,23,0.85)'; const tx = '圣盾 · 攻速/射程↑', ty = y - (u.hm > 0 ? 24 : 13); ctx.strokeText(tx, p.x, ty); ctx.fillStyle = '#bfdbfe'; ctx.fillText(tx, p.x, ty); }
     const col = this.col(u, me);
     const tot = Math.max(u.mhp, u.hp + u.sh);
     ctx.fillStyle = 'rgba(2,6,23,0.75)'; ctx.fillRect(x - 1, y - 1, bw + 2, bh + 2);
@@ -487,6 +568,17 @@ export class Renderer {
   }
 
   /** 炼化条：3 格，满格金色辉光；吞噬中显示倒计时 */
+  /** 圣痕连射：目标头顶 3 格计数 */
+  drawHolyPips(u, cx, y, t) {
+    if (!(u.hm > 0)) return;
+    const ctx = this.ctx;
+    for (let i = 0; i < 3; i++) {
+      const x = cx + (i - 1) * 11, on = i < u.hm;
+      ctx.beginPath(); ctx.moveTo(x, y - 5); ctx.lineTo(x + 4, y); ctx.lineTo(x, y + 5); ctx.lineTo(x - 4, y); ctx.closePath();
+      ctx.fillStyle = on ? '#fde68a' : 'rgba(30,41,59,0.85)'; ctx.fill(); ctx.strokeStyle = on ? '#fffbeb' : 'rgba(148,163,184,0.6)'; ctx.lineWidth = 1.2; ctx.stroke();
+    }
+  }
+
   drawRefineBar(u, me, t, cx, y, state) {
     const ctx = this.ctx, rs = Math.max(0, Math.min(3, u.rs || 0)), full = rs >= 3 - 1e-6;
     const segW = 17, gap = 3, h = 5, x0 = cx - (segW * 3 + gap * 2) / 2;
@@ -550,6 +642,11 @@ export class Renderer {
         const p0 = this.ws(f.x0, f.y0), p1 = this.ws(f.x1, f.y1);
         ctx.setLineDash([7, 6]); ctx.strokeStyle = hexA('#f472b6', 0.8 * (1 - k)); ctx.lineWidth = 3;
         ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.quadraticCurveTo((p0.x + p1.x) / 2, (p0.y + p1.y) / 2 - 120 * s, p1.x, p1.y); ctx.stroke(); ctx.setLineDash([]);
+      } else if (f.type === 'beam') {   // 天穹裁决：光柱
+        const p0 = this.ws(f.x0, f.y0), p1 = this.ws(f.x1, f.y1), W = f.w * s * (1 - k * 0.6);
+        ctx.lineCap = 'round';
+        for (const [lw, a, c2] of [[W * 1.5, 0.18, '#fde68a'], [W, 0.45, '#fbbf24'], [W * 0.45, 0.85, '#fef3c7'], [W * 0.15, 1, '#ffffff']]) { ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.strokeStyle = hexA(c2, a * (1 - k)); ctx.lineWidth = Math.max(1, lw); ctx.stroke(); }
+        ctx.lineCap = 'butt';
       } else if (f.type === 'flash') {
         ctx.beginPath(); ctx.arc(p.x, p.y, f.r * s, 0, TAU); ctx.fillStyle = hexA(f.col, 0.35 * (1 - k)); ctx.fill();
       }
@@ -593,6 +690,15 @@ export class Renderer {
 }
 
 export function easeOut(k) { return 1 - (1 - k) * (1 - k); }
+/** 光束长度：被石柱截断（与引擎一致） */
+function beamLen(x0, y0, dx, dy, len) {
+  let out = len;
+  for (const pl of MAPS.shatterRing.pillars) {
+    const t = (pl.x - x0) * dx + (pl.y - y0) * dy, cx = x0 + dx * Math.max(0, Math.min(len, t)), cy = y0 + dy * Math.max(0, Math.min(len, t));
+    if (Math.hypot(pl.x - cx, pl.y - cy) <= pl.r) { let s = 0; while (s < len && Math.hypot(x0 + dx * s - pl.x, y0 + dy * s - pl.y) > pl.r) s += 4; out = Math.min(out, s); }
+  }
+  return out;
+}
 export function hexA(hex, a) {
   if (hex.startsWith('rgba')) return hex;
   const h = hex.replace('#', '');

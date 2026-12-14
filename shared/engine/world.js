@@ -6,6 +6,7 @@ import { arbiter } from './physics.js';
 import { consumeInputs, tickUnitTimers, updateCasts, updateProjectiles, processPending, dealDamage, dashSweep, onDashEnd, onWallSlam } from './skillRunner.js';
 import { spellAura } from './spells.js';
 import { updateTuntian } from './tuntian.js';
+import { holyStacksOn } from './shengshe.js';
 import { initMatch, updatePhase, updateRound } from './matchFlow.js';
 
 export { DT, TICK_RATE };
@@ -71,6 +72,7 @@ export function snapshot(w) {
     pl: w.players.map(p => ({ s: p.slot, tm: p.teamId, n: p.name, h: p.heroId, pa: p.passiveId, sp: p.spellId, rd: p.ready, au: p.augments.slice(), of: p.offer.slice(), rr: p.rerolls, pk: p.picked, ai: p.isAI })),
     u: w.units.map(u => ({
       id: u.id, s: u.playerSlot, tm: u.teamId, h: u.heroId, pa: u.passiveId, sp: u.spellId, x: r1(u.x), y: r1(u.y), f: r2(u.facing),
+      ag: u.aegis ? r2(Math.max(0, u.aegis.dur - u.aegis.t)) : 0, hm: holyStacksOn(u),
       rs: r2(u.resource || 0), dv: u.devouredById || 0, dt: u.devouredTargetId || 0, dT: r2(u.devourT || 0),
       sf: u.spitFlight ? [r1(u.spitFlight.x1), r1(u.spitFlight.y1), r2(u.spitFlight.t / u.spitFlight.dur)] : null,
       lt: u.latch ? [u.latch.tid, r2(Math.max(0, u.latch.dur - u.latch.t))] : null,

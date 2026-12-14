@@ -19,6 +19,12 @@ export const ICONS = {
   tuntian_s3: S(`<path d="M6 24 42 8c-4 6-2 10 0 16-2 6-4 10 0 16z" fill="currentColor" opacity=".35"/><path d="M6 24 38 14c-3 4-2 7 0 10-2 3-3 6 0 10z" fill="currentColor" opacity=".7"/><path d="M8 24c8-4 14-6 20-5-3 2-3 8 0 10-6 1-12-1-20-5z" fill="currentColor"/>`),
   hero_duanfeng: S(`<circle cx="24" cy="24" r="16" fill="#0c2a3d" stroke="#38bdf8" stroke-width="3"/><path d="M27 21 44 10 30 26z" fill="#f8fafc"/>`),
   hero_tuntian: S(`<path d="M8 14 16 20M40 14 32 20" stroke="#fbbf24" stroke-width="3.4" stroke-linecap="round"/><path d="M24 9 39 19 37 34 24 42 11 34 9 19z" fill="#2a1240" stroke="#c084fc" stroke-width="3"/><path d="M15 29 24 35 33 29 24 31z" fill="#f59e0b"/><circle cx="19" cy="22" r="2.3" fill="#fbbf24"/><circle cx="29" cy="22" r="2.3" fill="#fbbf24"/>`),
+  // —— 神圣射手 ——
+  shengshe_basic: S(`<path d="M6 42 30 18" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/><path d="M30 18 26 12 42 6 36 22z" fill="currentColor"/><g ${line} stroke-width="2.4" opacity=".75"><path d="M36 22l8 2M36 22l4 8M36 22l7-5"/></g><path d="M6 42l2-8 6 6z" fill="currentColor" opacity=".7"/>`),
+  shengshe_s1: S(`<path d="M24 5 39 11v12c0 10-7 17-15 20-8-3-15-10-15-20V11z" fill="currentColor" opacity=".25"/><path d="M24 5 39 11v12c0 10-7 17-15 20-8-3-15-10-15-20V11z" fill="none" stroke="currentColor" stroke-width="3"/><path d="M24 13v20M16 21h16" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/>`),
+  shengshe_s2: S(`<circle cx="15" cy="34" r="9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-dasharray="4 3" opacity=".8"/><path d="M22 27q8-16 22-19-6 6-8 12 5-1 8 0-7 6-14 7z" fill="currentColor"/><path d="M22 27q-2-12 6-20-1 7 0 11z" fill="currentColor" opacity=".6"/>`),
+  shengshe_s3: S(`<path d="M4 20h40v8H4z" fill="currentColor" opacity=".3"/><path d="M4 22.5h40v3H4z" fill="currentColor"/><circle cx="8" cy="24" r="6" fill="currentColor"/><g ${line} stroke-width="2.4"><path d="M18 14l4 6M30 14l-4 6M18 34l4-6M30 34l-4-6" opacity=".75"/></g><path d="M40 16l4 8-4 8" fill="none" stroke="currentColor" stroke-width="2.6"/>`),
+  hero_shengshe: S(`<circle cx="24" cy="24" r="15" fill="#3a2f12" stroke="#fde68a" stroke-width="3"/><path d="M14 13q-6 11 0 22" fill="none" stroke="#fef3c7" stroke-width="2.6" stroke-linecap="round"/><path d="M14 24h26" stroke="#fef3c7" stroke-width="2.4" stroke-linecap="round"/><path d="M40 24l-6-4v8z" fill="#fde68a"/><circle cx="24" cy="24" r="3" fill="#fbbf24"/>`),
   // 小技能
   flash: S(`<path d="M28 4 11 27h11l-3 17 18-24H26z" fill="currentColor"/>`),
   frenzy: S(`<path d="M24 4c2 9 12 13 12 25 0 8-5 14-12 14s-12-6-12-14c0-5 3-8 5-11 0 6 3 8 5 8-2-8 0-15 2-22z" fill="currentColor"/><path d="M24 26c1 4 5 5 5 10 0 3-2 5-5 5s-5-2-5-5c0-3 2-4 3-6 0 2 1 3 2 3z" fill="#0b1220" opacity=".55"/>`),
@@ -27,4 +33,4 @@ export const ICONS = {
   sprint: S(`<g ${line} stroke-width="4"><path d="M10 11l14 13-14 13"/><path d="M25 11l14 13-14 13"/></g><g ${line} stroke-width="2.4" opacity=".6"><path d="M4 18h5M4 30h5"/></g>`),
 };
 export const SLOT_COLORS = { basic: '#38bdf8', s1: '#5eead4', s2: '#fbbf24', s3: '#fb7185' };
-export const HERO_SLOT_COLORS = { duanfeng: SLOT_COLORS, tuntian: { basic: '#c084fc', s1: '#f59e0b', s2: '#f472b6', s3: '#fb923c' } };
+export const HERO_SLOT_COLORS = { duanfeng: SLOT_COLORS, tuntian: { basic: '#c084fc', s1: '#f59e0b', s2: '#f472b6', s3: '#fb923c' }, shengshe: { basic: '#fde68a', s1: '#93c5fd', s2: '#5eead4', s3: '#fbbf24' } };

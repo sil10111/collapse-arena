@@ -1,6 +1,6 @@
 // 网络协议与对局规则常量（服务端与客户端共用）
 export const PROTOCOL_VERSION = 1;
-export const GAME_VERSION = '1.3.0';
+export const GAME_VERSION = '1.4.0';
 
 /** 对局规则（全部可调） */
 export const RULES = {

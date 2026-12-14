@@ -16,7 +16,7 @@ import { audio } from './audio.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const STATUS_NAME = { devour: '吞噬', stun: '眩晕', knockup: '击飞', knockback: '击退', pull: '牵引', silence: '沉默', root: '定身', disarm: '缴械', slow: '减速', amp: '破甲', dot: '持续伤害', unstoppable: '霸体', untargetable: '不可选中', haste: '加速', tenacity: '韧性', dmgReduce: '减伤', rune: '锋芒', cleanseGrace: '净化', dmg: '伤害' };
+const STATUS_NAME = { holyMark: '圣痕', devour: '吞噬', stun: '眩晕', knockup: '击飞', knockback: '击退', pull: '牵引', silence: '沉默', root: '定身', disarm: '缴械', slow: '减速', amp: '破甲', dot: '持续伤害', unstoppable: '霸体', untargetable: '不可选中', haste: '加速', tenacity: '韧性', dmgReduce: '减伤', rune: '锋芒', cleanseGrace: '净化', dmg: '伤害' };
 
 // ---------------- 插值 ----------------
 function lerpAngle(a, b, t) { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return a + d * t; }
@@ -243,10 +243,21 @@ function sfxFor(e, v, s) {
     case 'swing': audio.sfx('swing', e.cb, mineId(e.u)); break;
     case 'cast': {
       const cu = v.u.find(x => x.id === e.u);
+      if (cu && cu.h === 'shengshe') { if (e.slot === 's1') audio.sfx('aegis', 0, mineId(e.u)); else if (e.slot === 's3') audio.sfx('beamCharge', 0, mineId(e.u)); break; }
       if (cu && cu.h === 'tuntian') { if (e.slot === 's1') audio.sfx('ttCharge', 0, mineId(e.u)); else if (e.slot === 's3') audio.sfx('flame', 0, mineId(e.u)); break; }
       if (e.slot === 's2') audio.sfx('stance', 0, mineId(e.u)); else if (e.slot === 's3') audio.sfx('charge', 0, mineId(e.u)); break;
     }
     case 'roar': audio.sfx('roar', e.k, mineId(e.u)); break;
+    case 'arrow': audio.sfx('arrow', 0, mineId(e.u)); break;
+    case 'split': audio.sfx('split', 0, mineId(e.u)); break;
+    case 'aegisBreak': audio.sfx('aegisBreak', 0, true); break;
+    case 'aegisEnd': audio.sfx('aegisEnd', 0, mineId(e.u)); break;
+    case 'leap': audio.sfx('leap', 0, mineId(e.u)); break;
+    case 'sigil': audio.sfx('sigil', 0, true); break;
+    case 'beam': audio.sfx('beam', 0, true); break;
+    case 'holyStack': audio.sfx('holyStack', 0, mineId(e.s)); break;
+    case 'holyBurst': audio.sfx('holyBurst', 0, true); break;
+    case 'parry': audio.sfx('clang', 0, true); break;
     case 'tongue': audio.sfx('tongue', 0, mineId(e.u)); break;
     case 'tongueHit': audio.sfx('tongueHit', 0, true); break;
     case 'devour': audio.sfx('gulp', 0, true); break;
@@ -291,7 +302,7 @@ function handleEvents(v, evs) {
       case 'dmg': {
         const jitter = (Math.random() - 0.5) * 24;
         if (e.a > 0) {
-          const map = { devour: ['#f472b6', 15, ''], burn: ['#fb923c', 13, ''], phys: [COLORS.white, 16, ''], true: [COLORS.true, 17, '✦'], exec: [COLORS.exec, 23, ''], slam: [COLORS.gold, 21, ''], zone: [COLORS.zoneDmg, 13, ''] };
+          const map = { magic: ['#fde68a', 16, ''], devour: ['#f472b6', 15, ''], burn: ['#fb923c', 13, ''], phys: [COLORS.white, 16, ''], true: [COLORS.true, 17, '✦'], exec: [COLORS.exec, 23, ''], slam: [COLORS.gold, 21, ''], zone: [COLORS.zoneDmg, 13, ''] };
           const [col, size, pre] = map[e.k] || map.phys;
           rnd.addNum({ x: e.x, y: e.y, text: pre + e.a + (e.k === 'exec' ? '!' : ''), col, size, dur: e.k === 'zone' ? 650 : 850, dx: jitter, dy: 0 });
         }
@@ -341,6 +352,32 @@ function handleEvents(v, evs) {
         if (s.mode === 'ai') pushLog(`${unitName(v, e.u)} 释放 ${sp.name}`);
         break;
       }
+      case 'split': rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 6, r1: 34, col: '#fde68a', lw: 2.5, dur: 260 }); break;
+      case 'aegis': { const u = pos(e.u); if (u) { rnd.addFx({ type: 'ring', x: u.x, y: u.y, r0: 70, r1: 34, col: '#bfdbfe', lw: 4, dur: 360 }); rnd.addFx({ type: 'flash', x: u.x, y: u.y, r: 60, col: '#fde68a', dur: 220 }); } break; }
+      case 'aegisBreak': {
+        rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 34, r1: 90, col: '#bfdbfe', lw: 3, dur: 380 });
+        rnd.addFx({ type: 'spark', x: e.x, y: e.y, col: '#bfdbfe', dur: 360, seed: 2.2 });
+        rnd.addNum({ x: e.x, y: e.y, text: '圣盾破碎', col: '#93c5fd', size: 14, dur: 900, dx: 0, dy: -38 });
+        break;
+      }
+      case 'aegisEnd': { const u = pos(e.u); if (u) { rnd.addFx({ type: 'ring', x: u.x, y: u.y, r0: 36, r1: 76, col: '#fde68a', lw: 2.5, dur: 420 }); if (u.s === s.mySlot) rnd.addNum({ x: u.x, y: u.y, text: '圣盾完好 · 返还冷却', col: '#fde68a', size: 13, dur: 950, dx: 0, dy: -38 }); } break; }
+      case 'leap': rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 16, r1: 60, col: '#5eead4', lw: 3, dur: 300 }); break;
+      case 'sigil': {
+        rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: e.r * 0.4, r1: e.r * 1.15, col: '#fde68a', lw: 5, dur: 380 });
+        rnd.addFx({ type: 'flash', x: e.x, y: e.y, r: e.r, col: '#5eead4', dur: 240 });
+        break;
+      }
+      case 'beam': {
+        rnd.addFx({ type: 'beam', x: e.x0, y: e.y0, x0: e.x0, y0: e.y0, x1: e.x1, y1: e.y1, w: HEROES.shengshe.skills[2].width, dur: 460 });
+        rnd.addFx({ type: 'flash', x: e.x0, y: e.y0, r: 70, col: '#fde68a', dur: 220 });
+        rnd.shake = Math.max(rnd.shake, 6); break;
+      }
+      case 'holyBurst': {
+        rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 10, r1: 80, col: '#fde68a', lw: 5, dur: 380 });
+        rnd.addFx({ type: 'spark', x: e.x, y: e.y, col: '#fef3c7', dur: 360, seed: 3.3 });
+        break;
+      }
+      case 'parry': { const u = pos(e.u); if (u) rnd.addNum({ x: u.x, y: u.y, text: '格挡!', col: '#fbbf24', size: 15, dur: 800, dx: 0, dy: -36 }); break; }
       case 'roar': {
         rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 20, r1: e.r, col: '#f59e0b', lw: 7, dur: 380 });
         rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 10, r1: e.r * 0.8, col: '#c084fc', lw: 4, dur: 460 });
