@@ -1,6 +1,6 @@
 {
   "name": "collapse-arena",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "private": true,
   "type": "module",
   "description": "崩塌角斗场 — 前后端分离 2D 网页 MOBA（BO3 缩圈 + 回合强化）",

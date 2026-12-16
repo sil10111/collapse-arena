@@ -2,6 +2,7 @@
 import { createWorld, tick, snapshot, drainEvents, setInput, DT } from './shared/engine/world.js';
 import { setPrep, pickAugment, rerollAugment, debugResetRound } from './shared/engine/matchFlow.js';
 import { createAI, aiThink, AI_LEVELS } from './shared/engine/ai.js';
+import { JUNGLE } from './shared/config/jungle.js';
 import { resolveStatic } from './shared/engine/physics.js';
 import { HEROES, HERO_LIST, DEFAULT_HERO } from './shared/config/heroes/index.js';
 import { MAPS } from './shared/config/maps.js';
@@ -41,14 +42,15 @@ function interp(a, b, t) {
 
 // ---------------- 会话 ----------------
 class LocalSession {
-  constructor(level, bestOf = 3, lane = false) {
+  constructor(level, bestOf = 3, lane = false, peak = false) {
     const seed = (Math.random() * 2 ** 31) >>> 0;
-    this.mode = 'ai'; this.mySlot = 0; this.myTeam = 0; this.level = level; this.bestOf = bestOf; this.lane = lane;
+    this.mode = 'ai'; this.mySlot = 0; this.myTeam = 0; this.level = level; this.bestOf = bestOf; this.lane = lane; this.peak = !!(lane && peak);
     if (lane) {
       // 3v3：你 + 2 名 AI 队友 vs 3 名 AI；AI 队友自动选择与你不同的英雄
       const players = Array.from({ length: 6 }, (_, s) => s === 0 ? { name: '你', teamId: 0 } : { name: (s < 3 ? '队友' : '敌方') + ' · AI', teamId: s < 3 ? 0 : 1, isAI: true });
       this.w = createWorld({ seed, mode: '3v3', players });
-      this.ais = [1, 2, 3, 4, 5].map(s => createAI(level, s, seed + 7 * s, { heroId: HERO_LIST[(s + (s < 3 ? 0 : 1)) % HERO_LIST.length].id }));
+      // 巅峰：双方所有 AI 都使用巅峰大脑（反应沿用「困难」，不额外强化躲技能）
+      this.ais = [1, 2, 3, 4, 5].map(s => createAI(this.peak ? 'hard' : level, s, seed + 7 * s, { heroId: HERO_LIST[(s + (s < 3 ? 0 : 1)) % HERO_LIST.length].id, peak: this.peak }));
       this.ai = this.ais[0];
     } else {
       this.w = createWorld({ seed, bestOf, players: [{ name: '你' }, { name: 'AI · ' + AI_LEVELS[level].name, isAI: true }] });
@@ -219,7 +221,12 @@ $('#btn-join').addEventListener('click', () => {
   if (needNet()) net.send({ type: C2S.JOIN, code });
 });
 $('#mm').addEventListener('click', e => { if (e.target.dataset.act === 'cancel') net.send({ type: C2S.CANCEL }); else if (e.target.dataset.act === 'start3') net.send({ type: C2S.START_ROOM }); });
-$('#btn-3v3-ai').addEventListener('click', () => startSession(new LocalSession(app.level, 3, true)));
+$('#lane-ai').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  app.peak = b.dataset.pk === '1';
+  for (const x of $('#lane-ai').children) x.classList.toggle('on', x === b);
+});
+$('#btn-3v3-ai').addEventListener('click', () => startSession(new LocalSession(app.level, 3, true, app.peak)));
 $('#btn-3v3-create').addEventListener('click', () => { if (needNet()) { $('#mm').scrollIntoView({ block: 'nearest' }); net.send({ type: C2S.CREATE, mode: '3v3' }); } });
 
 function startSession(s) {
@@ -232,7 +239,7 @@ function startSession(s) {
   $('#debug').classList.toggle('hidden', s.mode !== 'ai');
   $('#debug').classList.add('collapsed');
   $('#dbg-cd').checked = false; $('#dbg-hit').checked = false; app.debug.hitbox = false;
-  $('#hud-mode').textContent = s.lane ? (s.mode === 'ai' ? '3v3 双线 · ' + AI_LEVELS[s.level].name : '3v3 在线 · ' + (s.code || '')) : s.mode === 'ai' ? '1v1 训练 · ' + AI_LEVELS[s.level].name : '1v1 在线 · ' + (s.code || '');
+  $('#hud-mode').textContent = s.lane ? (s.mode === 'ai' ? '3v3 双线 · ' + (s.peak ? '巅峰人机' : AI_LEVELS[s.level].name) : '3v3 在线 · ' + (s.code || '')) : s.mode === 'ai' ? '1v1 训练 · ' + AI_LEVELS[s.level].name : '1v1 在线 · ' + (s.code || '');
   if (!s.lane && (s.w || s.bo)) $('#hud-mode').textContent += ' · BO' + (s.w ? s.w.match.bo : s.bo);
   $('#lane-hud').classList.toggle('hidden', !s.lane); closeShop(); app.laneKey = '';
   $('#debug').classList.toggle('hidden', s.mode !== 'ai' || !!s.lane);
@@ -464,6 +471,13 @@ function handleEvents(v, evs) {
         if (victim && victim.s === s.mySlot) banner('你已阵亡', e.rt + ' 秒后复活 · 可在此时购买装备', 'lose');
         break;
       }
+      case 'dragonSoon': toast('龙王将在 ' + e.s + ' 秒后于中央龙坑苏醒'); break;
+      case 'dragonSpawn': banner('龙王苏醒', '中央龙坑 · 击杀获得团队增益', 'fight'); rnd.addFx({ type: 'ring', x: e.x || 0, y: e.y || 0, r0: 40, r1: 320, col: '#f97316', lw: 5, dur: 900 }); rnd.shake = Math.max(rnd.shake, 8); break;
+      case 'dragonKill': banner(e.tm === s.myTeam ? '我方击杀龙王' : '敌方击杀龙王', '龙魂：伤害 +' + Math.round(JUNGLE.dragon.reward.dmg * 100) + '% · 移速 +' + Math.round(JUNGLE.dragon.reward.ms * 100) + '% · 回复 · ' + JUNGLE.dragon.reward.buffDur + ' 秒', e.tm === s.myTeam ? 'win' : 'lose'); rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 30, r1: 360, col: '#f97316', lw: 6, dur: 900 }); rnd.shake = Math.max(rnd.shake, 14); break;
+      case 'dragonCast': rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 90, r1: 20, col: '#fb923c', lw: 3, dur: 500 }); break;
+      case 'dragonBlast': rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 20, r1: e.r || 200, col: e.k === 'roar' ? '#ef4444' : '#f97316', lw: 6, dur: 450 }); rnd.shake = Math.max(rnd.shake, e.k === 'roar' ? 12 : 7); break;
+      case 'campSpawn': rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 10, r1: 90, col: '#fbbf24', lw: 3, dur: 600 }); break;
+      case 'leash': rnd.addFx({ type: 'ring', x: e.x || 0, y: e.y || 0, r0: 70, r1: 10, col: '#fde68a', lw: 2, dur: 400 }); break;
       case 'structDown': toast((e.tm === s.myTeam ? '我方' : '敌方') + (e.k === 'crystal' ? '水晶' : '防御塔') + '被摧毁'); break;
       case 'recall': { const u = pos(e.u); if (u) rnd.addFx({ type: 'ring', x: u.x, y: u.y, r0: 60, r1: 20, col: '#93c5fd', lw: 2, dur: 600 }); break; }
       case 'recallDone': rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 10, r1: 90, col: '#93c5fd', lw: 4, dur: 420 }); break;
@@ -677,7 +691,7 @@ $('#overlay').addEventListener('click', e => {
   else if (act === 'ready') { s.prep(app.selPassive, true, curSp(), curHero()); app.uiKey = ''; }
   else if (act === 'aug') { s.pick(b.dataset.id); app.uiKey = ''; }
   else if (act === 'reroll') { s.reroll(); app.uiKey = ''; }
-  else if (act === 'again') startSession(new LocalSession(s.level, s.bestOf || 3, !!s.lane));
+  else if (act === 'again') startSession(new LocalSession(s.level, s.bestOf || 3, !!s.lane, s.peak));
   else if (act === 'lobby') backToLobby();
   else if (act === 'requeue') { backToLobby(); if (needNet()) net.send({ type: C2S.QUEUE, mode: '1v1' }); }
 });

@@ -8,6 +8,7 @@ import { ECONOMY } from '../config/economy.js';
 import { RECOMMENDED, ITEM_BY_ID, priceFor, MAX_ITEMS } from '../config/items.js';
 import { fountainOf, buyItem, canShop } from './lane.js';
 import { reachOf } from './shengshe.js';
+import { AI_PEAK } from '../config/aiPeak.js';
 
 export const AI_LEVELS = {
   easy:   { id: 'easy',   name: '入门', reaction: 0.45, aimErr: 0.30, blockChance: 0.25, dodgeChance: 0.20, aggression: 0.55 },
@@ -16,7 +17,7 @@ export const AI_LEVELS = {
 };
 
 export function createAI(levelId, slot, seed = 1, opts = {}) {
-  return { lv: AI_LEVELS[levelId] || AI_LEVELS.normal, slot, rng: mulberry32(seed), timer: 0, seq: 100000, heroId: opts.heroId || null, heroPicked: false, chargeT: 0,
+  return { lv: AI_LEVELS[levelId] || AI_LEVELS.normal, slot, rng: mulberry32(seed), timer: 0, seq: 100000, heroId: opts.heroId || null, peak: !!opts.peak, heroPicked: false, chargeT: 0,
     input: { mx: 0, my: 0, ax: 1, ay: 0, acts: [] }, strafe: 1, strafeT: 0, prepDelay: 1.2, augDelay: 1.5 };
 }
 
@@ -44,7 +45,7 @@ export function aiThink(ai, w) {
   ai.augDelay = 1.5;
   if (m.phase !== 'round') { out.mx = 0; out.my = 0; ai.input = out; return out; }
   const me = w.units.find(u => !u.npc && u.playerSlot === ai.slot);
-  if (m.mode === '3v3' && (m.phase === 'round' || m.phase === 'countdown')) autoShop(ai, w);
+  if (m.mode === '3v3' && (m.phase === 'round' || m.phase === 'countdown')) (ai.peak ? peakShop : autoShop)(ai, w);
   if (!me || me.dead) return out;
   // 吞天之兽：蓄力按住计时（不受反应间隔影响，按时松手）
   if (me.cast && me.cast.kind === 'chargeBlast') {
@@ -57,7 +58,7 @@ export function aiThink(ai, w) {
   ai.timer = lv.reaction * (0.8 + 0.4 * rng());
   let en = null, bd = Infinity;
   for (const u of w.units) if (!u.dead && !u.npc && u.teamId !== me.teamId && !u.flags.untargetable) { const d = Math.hypot(u.x - me.x, u.y - me.y); if (d < bd) { bd = d; en = u; } }
-  if (m.mode === '3v3') return laneThink(ai, w, me, en, out);
+  if (m.mode === '3v3') return ai.peak ? peakThink(ai, w, me, en, out) : laneThink(ai, w, me, en, out);
   if (!en) { out.mx = 0; out.my = 0; ai.input = out; return out; }
   return fight(ai, w, me, en, out);
 }
@@ -121,6 +122,197 @@ function fight(ai, w, me, en, out) {
   return out;
 }
 
+
+// ---------------- 3v3 巅峰人机：团队大脑 + 完整出装 ----------------
+function peakBuild(w, p) {
+  const T = AI_PEAK, base = (T.builds[p.heroId] || T.builds.duanfeng).slice();
+  const foes = w.players.filter(q => q.teamId !== p.teamId);
+  const magic = foes.filter(q => T.dmgType[q.heroId] === 'magic').length, phys = foes.length - magic;
+  const move = (id, to) => { const i = base.indexOf(id); if (i > to) { base.splice(i, 1); base.splice(to, 0, id); } };
+  if (magic >= T.vsMagicBoots) move('swiftTreads', 0);
+  if (phys >= T.vsPhysArmor && base.includes('guardianPlate')) move('guardianPlate', 1);
+  return base;
+}
+/** 按出装顺序（含重复项）找下一件未完成的成装 */
+function peakNext(w, p) {
+  const left = p.items.slice();
+  for (const id of peakBuild(w, p)) { const i = left.indexOf(id); if (i >= 0) { left.splice(i, 1); continue; } return id; }
+  return null;
+}
+function peakShop(ai, w) {
+  const p = w.players[ai.slot];
+  if (!canShop(w, ai.slot)) return;
+  for (let i = 0; i < 6; i++) {
+    const id = peakNext(w, p);
+    if (!id) return;
+    const { cost, use } = priceFor(p.items, id);
+    if (p.gold >= cost && p.items.length - use.length < MAX_ITEMS) { if (!buyItem(w, ai.slot, id)) return; continue; }
+    // 钱不够成装：先买还缺的组件（不占满栏位）
+    const owned = p.items.slice(); let bought = false;
+    for (const c of ITEM_BY_ID[id].from || []) {
+      const k = owned.indexOf(c); if (k >= 0) { owned.splice(k, 1); continue; }
+      if (p.gold >= ITEM_BY_ID[c].cost && p.items.length < MAX_ITEMS - 1) { bought = buyItem(w, ai.slot, c); break; }
+    }
+    if (!bought) return;
+  }
+}
+const isCC = u => u.flags.stunned || u.flags.airborne || u.flags.rooted;
+const roleOf = u => AI_PEAK.roles[u.heroId] || 'bruiser';
+/** 团队大脑：集火目标、是否已开团、打龙 / 推进 / 分工（每 brainEvery tick 刷新一次，同队 AI 共享） */
+function brain(w, team) {
+  const T = AI_PEAK;
+  w._brain = w._brain || {};
+  let B = w._brain[team];
+  if (B && w.tick - B.tick < T.brainEvery) return B;
+  const heroes = w.units.filter(u => !u.npc);
+  const mine = heroes.filter(u => u.teamId === team && !u.dead), foes = heroes.filter(u => u.teamId !== team && !u.dead);
+  const fwd = team === 0 ? 1 : -1;
+  const enemyTowers = w.units.filter(u => u.structure && !u.dead && u.teamId !== team);
+  let focus = null, fs = -Infinity;
+  for (const e of foes) {
+    if (e.flags.untargetable) continue;
+    const dn = Math.min(...mine.map(a => dist(a, e)));
+    if (dn > T.fightRange) continue;
+    const W = T.focusWeights, under = enemyTowers.some(tw => dist(tw, e) < tw.cfg.range);
+    const sc = W.lowHp * (1 - e.hp / e.maxHp) + (roleOf(e) === 'carry' || roleOf(e) === 'assassin' ? W.carry : 0) + (isCC(e) ? W.cc : 0) + (under ? W.underTower : 0) + W.near * (1 - dn / T.fightRange);
+    if (sc > fs) { fs = sc; focus = e; }
+  }
+  const engaged = !!focus && (isCC(focus) || focus.hp / focus.maxHp < 0.45 || mine.some(a => (roleOf(a) === 'tank' || roleOf(a) === 'bruiser') && dist(a, focus) < 260));
+  const avgHp = mine.length ? mine.reduce((s, u) => s + u.hp / u.maxHp, 0) / mine.length : 0;
+  const dragon = w.units.find(u => u.kind === 'dragon' && !u.dead) || null;
+  const dragonFoe = dragon && dragon.aggroId && foes.some(f => f.id === dragon.aggroId);
+  const goDragon = !!dragon && mine.length >= T.dragonGroup && mine.length >= foes.length && (avgHp > T.dragonHp || dragonFoe) && !focus;
+  // 推进线路：己方最靠前的小兵所在路
+  let pushLane = null, best = -Infinity;
+  for (const u of w.units) if (u.kind === 'minion' && !u.dead && u.teamId === team) { const pr = u.x * fwd + (u.wp >= 3 ? 2000 : 0); if (pr > best) { best = pr; pushLane = u.lane; } }
+  // 守线：敌方小兵逼近己方防御塔的那条路
+  let defendLane = null, dmin = 1e9, threat = null;
+  const myStructs = w.units.filter(u => u.structure && !u.dead && u.teamId === team);
+  for (const u of w.units) if (u.kind === 'minion' && !u.dead && u.teamId !== team) for (const s of myStructs) { const d = dist(u, s); if (d < AI_PEAK.defendRange && d < dmin) { dmin = d; defendLane = u.lane; threat = u; } }
+  const defender = threat ? (mine.filter(a => !a.recall).sort((a, b) => dist(a, threat) - dist(b, threat))[0] || null) : null;
+  const crystal = myStructs.find(s => s.kind === 'crystal');
+  const baseThreat = !!crystal && w.units.some(u => !u.dead && u.teamId !== team && !u.neutral && (u.kind === 'minion' || !u.npc) && dist(u, crystal) < 900);
+  const tankU = mine.find(u => roleOf(u) === 'tank') || mine.find(u => roleOf(u) === 'bruiser') || null;
+  const jungler = w.players.filter(q => q.teamId === team).map(q => q.slot).slice(-1)[0];
+  B = w._brain[team] = { tick: w.tick, focus, engaged, goDragon, dragon, advantage: mine.length - foes.length, pushLane, defendLane, defender: defender ? defender.id : 0, baseThreat, avgHp, tank: tankU ? tankU.id : 0, jungler, mine, foes };
+  return B;
+}
+function power(list) { return list.reduce((s, u) => s + u.hp * (1 + 0.08 * ((u.istat && u.istat.ad) || 0) * 10), 0); }
+
+function peakThink(ai, w, me, enNear, out) {
+  const T = AI_PEAK, p = w.players[ai.slot], team = me.teamId, fwd = team === 0 ? 1 : -1, home = fountainOf(team);
+  const hpf = me.hp / me.maxHp, B = brain(w, team), role = roleOf(me);
+  const act = (slot, x, y) => out.acts.push({ slot, ax: x, ay: y, seq: ++ai.seq });
+  const setMove = (x, y) => { const n = norm(x, y); out.mx = n.x; out.my = n.y; };
+  const goTo = (pt, stopD = 30) => { if (dist(me, pt) > stopD) setMove(pt.x - me.x, pt.y - me.y); else { out.mx = 0; out.my = 0; } };
+  const finish = () => { ai.input = { mx: out.mx, my: out.my, ax: out.ax, ay: out.ay, acts: [] }; return out; };
+  const idx = w.players.filter(q => q.teamId === team).indexOf(p);
+  ai.lane = ai.lane || (idx === 0 ? 'top' : 'bot');
+  if (me.recall) { out.mx = 0; out.my = 0; return finish(); }
+  const dHome = dist(me, home);
+  if (dHome < ECONOMY.fountainRadius - 60 && hpf < T.fountainHealTo && !(B.baseThreat && hpf > 0.3)) { ai.st = 'heal'; out.mx = 0; out.my = 0; return finish(); }
+  const near = R => B.foes.filter(e => dist(e, me) < R);
+  const allies = B.mine.filter(a => dist(a, me) < 900);
+  const foes9 = near(900);
+  const enemyTowers = w.units.filter(u => u.structure && !u.dead && u.teamId !== team);
+  const underTower = pt => enemyTowers.find(tw => dist(tw, pt) < tw.cfg.range + 40);
+  const ownTower = () => w.units.filter(u => u.structure && !u.dead && u.teamId === team).sort((a, b) => dist(a, me) - dist(b, me))[0] || home;
+  const fightWith = (en, hold) => {
+    if (hold) {                                  // 等待前排开团：保持距离，只用普攻消耗
+      const d = dist(me, en), n = norm(en.x - me.x, en.y - me.y);
+      if (d < T.carryHoldDist - 60) setMove(-n.x, -n.y); else if (d > T.carryHoldDist + 60) setMove(n.x, n.y); else setMove(-n.y, n.x);
+      out.ax = n.x; out.ay = n.y;
+      if (d <= basicReach(me) && me.cds.basic <= 0 && !me.cast) act('basic', n.x, n.y);
+      return finish();
+    }
+    const lv = ai.lv;
+    if (isCC(en) || en.hp / en.maxHp < 0.3) ai.lv = { ...lv, aggression: 1 };   // 控制衔接 / 收割：技能全交
+    fight(ai, w, me, en, out);
+    ai.lv = lv;
+    return out;
+  };
+  ai.st = 1;
+  // 1) 回城：残血且安全 / 有钱且安全
+  const nb = peakNext(w, p), need = nb ? priceFor(p.items, nb).cost : Infinity;
+  const safe = !near(800).length;
+  if (dHome > 1000 && safe && !me.cast && (hpf < T.recallHp || (p.gold >= need + T.recallGoldMargin && (hpf < 0.6 || p.gold >= need + 900) && !B.goDragon))) { ai.st = 'rc'; act('rc', 0, 0); out.mx = 0; out.my = 0; return finish(); }
+  if (hpf < T.recallHp && !safe) { ai.st = 'flee'; goTo(home); return finish(); }
+  ai.st = 2;
+  // 2) 局部战力：寡不敌众时撤退（可击杀目标除外）
+  const killable = foes9.find(e => e.hp < basicDmgEst(me) * 4 && !underTower(e));
+  if (foes9.length > allies.length && power(foes9) > power(allies) * T.outnumberRatio && !killable) { ai.st = 'out'; const tw = ownTower(); goTo({ x: tw.x - fwd * 120, y: tw.y }); return finish(); }
+  ai.st = 3;
+  // 3) 团战：集火目标；前排找时机开团，后排等开团后跟进；前排保护后排
+  let target = B.focus && (dist(B.focus, me) < 560 || (B.engaged && dist(B.focus, me) < T.fightRange)) ? B.focus : null;
+  if (role === 'tank') {
+    const carry = B.mine.find(a => a !== me && (roleOf(a) === 'carry' || roleOf(a) === 'assassin'));
+    const diver = carry && B.foes.find(e => dist(e, carry) < T.peelRange && dist(e, me) < 700);
+    if (diver) target = diver;
+  }
+  if (!target && killable) target = killable;
+  const punish = B.foes.find(e => e.hp / e.maxHp < T.punishHp && dist(e, me) < 900 && (!underTower(e) || e.hp < basicDmgEst(me) * 3));
+  if (!target && punish) target = punish;
+  if (target) {
+    const tw = underTower(target);
+    if (!tw || target.hp / target.maxHp < 0.25 || (tw.tg && tw.tg !== me.id && B.advantage > 0)) {
+      if (role === 'tank') {
+        const support = B.mine.some(a => a !== me && dist(a, target) < T.engageAllyRange + 200) || allies.length >= foes9.length;
+        const isolated = !B.foes.some(e => e !== target && dist(e, target) < 700);
+        return fightWith(target, !(support || isolated || B.engaged) && dist(me, target) > 250);
+      }
+      const tankU = B.tank && B.tank !== me.id && B.mine.find(a => a.id === B.tank);
+      let hold = !B.engaged && target.hp / target.maxHp > 0.45 && near(900).length >= 2 && tankU && dist(tankU, target) < 900;
+      ai.holdT = hold ? (ai.holdT || 0) + 1 : 0;
+      if (ai.holdT > 60) hold = false;                // 等太久：直接跟进
+      return fightWith(target, hold);
+    }
+  }
+  ai.st = 4;
+  // 守家 / 守塔：水晶受威胁全员回防；外塔受威胁离得最近的人回防
+  if (B.defendLane && (B.baseThreat || B.defender === me.id) && hpf > 0.3) { ai.st = 'def'; ai.lane = B.defendLane; return laneThink(ai, w, me, null, out); }
+  // 4) 支援：附近队友交战
+  const helpAlly = B.mine.find(a => a !== me && dist(a, me) < T.helpRange && B.foes.some(e => dist(e, a) < 520));
+  if (helpAlly && hpf > 0.45) { goTo(helpAlly, 120); return finish(); }
+  ai.st = 5;
+  // 5) 龙王：人数 / 血量占优时集合打龙
+  if (B.goDragon) {
+    const D = B.dragon, grouped = B.mine.filter(a => dist(a, D) < 800).length >= Math.min(T.dragonGroup, B.mine.length);
+    if (grouped || D.hp / D.maxHp < 0.35) return fightWith(D, false);
+    goTo({ x: D.x - fwd * 480, y: D.y + (idx - 1) * 90 }, 60); return finish();
+  }
+  ai.st = 6;
+  // 6) 野区：打野位 / 线上无兵时清理己方野怪（被野怪攻击时反击）
+  const mob = w.units.filter(u => u.kind === 'monster' && !u.dead && (u.aggroId === me.id || (u.x * fwd < 0 && (ai.slot === B.jungler || T.jungleWhenIdle)))).sort((a, b) => dist(a, me) - dist(b, me))[0];
+  const laneHasWave = w.units.some(u => u.kind === 'minion' && !u.dead && u.teamId === team && u.lane === ai.lane && dist(u, me) < 1200);
+  if (mob && (mob.aggroId === me.id || (!laneHasWave && !B.defendLane && dist(mob, me) < 1200 && hpf > 0.4))) {
+    const d = dist(me, mob) - mob.radius, n = norm(mob.x - me.x, mob.y - me.y);
+    if (d > basicReach(me)) goTo(mob, 10); else { out.mx = 0; out.my = 0; }
+    out.ax = n.x; out.ay = n.y;
+    if (d <= basicReach(me) + 10 && me.cds.basic <= 0 && !me.cast && me.flags.canAttack) act('basic', n.x, n.y);
+    else if (d < 300 && !me.cast && me.flags.canCast && mob.hp > 400) fight(ai, w, me, mob, out);
+    return finish();
+  }
+  ai.st = 7;
+  // 人数优势且附近无敌方英雄：直接拆塔（有兵抗塔，或多打少时由血量健康的英雄硬拆）
+  if (B.advantage >= 1 && !near(1000).length) {
+    const tw = enemyTowers.filter(t => dist(t, me) < 900).sort((a, b) => dist(a, me) - dist(b, me))[0];
+    const tanked = tw && w.units.some(u => u.kind === 'minion' && !u.dead && u.teamId === team && dist(u, tw) < tw.cfg.range);
+    if (tw && (tanked || (B.advantage >= 2 && hpf > 0.5) || (tw.tg && tw.tg !== me.id && hpf > 0.4))) {
+      ai.st = 'siege';
+      const d = dist(me, tw) - tw.radius, n = norm(tw.x - me.x, tw.y - me.y);
+      if (d > basicReach(me)) goTo(tw, 10); else { out.mx = 0; out.my = 0; }
+      out.ax = n.x; out.ay = n.y;
+      if (d <= basicReach(me) + 10 && me.cds.basic <= 0 && !me.cast && me.flags.canAttack) act('basic', n.x, n.y);
+      return finish();
+    }
+  }
+  // 7) 推进：敌方有人阵亡 / 后期抱团走优势路；否则按分路补刀
+  if (B.defendLane && (ai.slot === B.jungler || B.advantage < 0 || w.match.roundTime > T.groupAfter)) ai.lane = B.defendLane;
+  else if ((B.advantage > 0 || w.match.roundTime > T.groupAfter) && B.pushLane) ai.lane = B.pushLane;
+  else ai.lane = idx === 0 ? 'top' : 'bot';
+  return laneThink(ai, w, me, null, out);
+}
+
 // ---------------- 3v3 兵线 AI ----------------
 function nextBuy(p) {
   const want = RECOMMENDED[p.heroId] || RECOMMENDED.duanfeng;
@@ -175,7 +367,7 @@ function laneThink(ai, w, me, en, out) {
   const underTower = pt => enemyTowers.find(tw => dist(tw, pt) < tw.cfg.range + 40);
   const enD = en ? dist(me, en) : Infinity;
   // 回城：残血或钱够买大件
-  const nb = nextBuy(p), need = nb ? priceFor(p.items, nb).cost : Infinity;
+  const nb = ai.peak ? peakNext(w, p) : nextBuy(p), need = nb ? priceFor(p.items, nb).cost : Infinity;
   if ((hpf < 0.28 || (p.gold >= need + 150 && hpf < 0.75 && ITEM_BY_ID[nb].tier === 2)) && dHome > 900) {
     if (enD > 750 && !me.cast) { act('rc', 0, 0); out.mx = 0; out.my = 0; return finish(); }
     goTo(home); return finish();
@@ -187,7 +379,7 @@ function laneThink(ai, w, me, en, out) {
     if (!tw || en.hp / en.maxHp < 0.25 || (tw.tg && tw.tg !== me.id && hpf > 0.6)) return fight(ai, w, me, en, out);
   }
   // 兵线位置：最前方的己方小兵后方；没有小兵就守在己方最外侧防御塔
-  ai.lane = w.match.roundTime > 480 ? (ai.slot % 2 ? 'bot' : 'bot') : ai.lane;
+  if (!ai.peak) ai.lane = w.match.roundTime > 480 ? 'bot' : ai.lane;
   let front = null, fp = -Infinity;
   for (const u of w.units) if (u.kind === 'minion' && !u.dead && u.teamId === team && u.lane === ai.lane) { const pr = u.x * fwd + (u.wp >= 3 ? 2000 : 0); if (pr > fp) { fp = pr; front = u; } }
   let spot;
@@ -198,17 +390,18 @@ function laneThink(ai, w, me, en, out) {
   }
   // 补刀 / 推线 / 拆塔
   const reach = basicReach(me), dmg = basicDmgEst(me);
-  let target = null, killable = null, lowest = null;
+  let target = null, killable = null, lowest = null, mobOn = null;
   for (const u of w.units) {
-    if (u.dead || u.teamId === team || !u.npc || u.flags.untargetable) continue;
+    if (u.dead || u.teamId === team || !u.npc || u.flags.untargetable || (u.neutral && u.aggroId !== me.id)) continue;
     const dd = dist(me, u) - u.radius;
     if (dd > reach + 260) continue;
+    if (u.neutral) { mobOn = u; continue; }               // 被野怪攻击：反击
     if (u.kind === 'minion') {
       if (u.hp <= dmg * 1.05 && (!killable || u.hp < killable.hp)) killable = u;
       if (!lowest || u.hp < lowest.hp) lowest = u;
     } else if (!target && u.tg && u.tg !== me.id && w.units.some(o => o.id === u.tg && o.npc)) target = u;
   }
-  const pick = killable || target || (me.cds.basic <= 0 && rng() < 0.55 ? lowest : null);   // 有小兵抗塔时优先拆塔
+  const pick = mobOn || killable || target || (me.cds.basic <= 0 && rng() < 0.55 ? lowest : null);   // 有小兵抗塔时优先拆塔
   if (pick) {
     const dd = dist(me, pick) - pick.radius;
     const n = norm(pick.x - me.x, pick.y - me.y);

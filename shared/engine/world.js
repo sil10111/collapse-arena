@@ -11,6 +11,7 @@ import { initMatch, updatePhase, updateRound } from './matchFlow.js';
 import { laneThink, updateLane, MINION_CODE } from './lane.js';
 import { xpToNext } from '../config/levels.js';
 import { updateZones, zoneSnap, markStacks } from './heroes2.js';
+import { jungleSnap } from './jungle.js';
 
 export { DT, TICK_RATE };
 
@@ -79,7 +80,7 @@ export function snapshot(w) {
     pl: w.players.map(p => ({ s: p.slot, tm: p.teamId, n: p.name, h: p.heroId, pa: p.passiveId, sp: p.spellId, rd: p.ready, au: p.augments.slice(), of: p.offer.slice(), rr: p.rerolls, pk: p.picked, ai: p.isAI,
       ...(m.mode === '3v3' ? { g: Math.floor(p.gold), it: p.items.slice(), k: p.k, d: p.d, a: p.a, lv: p.lv, xp: Math.floor(p.xp), xn: Number.isFinite(xpToNext(p.lv)) ? xpToNext(p.lv) : 0 } : null) })),
     ...(m.mode === '3v3' ? {
-      kills: m.kills ? m.kills.slice() : [0, 0], gt: r1(m.roundTime),
+      kills: m.kills ? m.kills.slice() : [0, 0], gt: r1(m.roundTime), jg: jungleSnap(w),
       // 小兵 / 建筑：[id, 类型, 队伍, x, y, hp, maxHp, 目标id, 攻击进度(-1 空闲), 无敌]
       n: w.units.filter(u => u.npc && !u.dead).map(u => [u.id, MINION_CODE[u.mt || u.kind], u.teamId, Math.round(u.x), Math.round(u.y), Math.round(u.hp), Math.round(u.maxHp), u.tg || 0, u.atkT >= 0 ? r2(Math.min(1, u.atkT / u.cfg.windup)) : -1, u.invuln ? 1 : 0]),
     } : null),

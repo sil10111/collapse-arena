@@ -5,15 +5,16 @@ import { LANE } from '../config/lane.js';
 import { ECONOMY } from '../config/economy.js';
 import { ITEM_BY_ID, MAX_ITEMS, itemStats, priceFor } from '../config/items.js';
 import { LEVELS, xpToNext } from '../config/levels.js';
+import { initJungle, updateJungle, thinkNeutral, neutralKilled, JCODE } from './jungle.js';
 
-export const MINION_CODE = { melee: 0, ranged: 1, siege: 2, tower: 3, crystal: 4 };
+export const MINION_CODE = { melee: 0, ranged: 1, siege: 2, tower: 3, crystal: 4, ...JCODE };
 const side = t => (t === 0 ? 1 : -1);                     // 队伍 1：x 镜像
 export const fountainOf = t => ({ x: LANE.fountain.x * side(t), y: LANE.fountain.y });
 export const pathOf = (t, lane) => LANE.paths[lane].map(p => ({ x: p.x * side(t), y: p.y }));
 export const isLane = w => w.match && w.match.mode === '3v3';
 const d2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
-function npc(w, kind, team, x, y, o) {
+export function npc(w, kind, team, x, y, o) {
   return {
     id: w.nextId++, kind, npc: true, playerSlot: -1, teamId: team, heroId: null, passiveId: null, spellId: null, augments: [],
     x, y, facing: team === 0 ? 0 : Math.PI, radius: o.r, maxHp: o.hp, hp: o.hp, baseSpeed: o.speed || 0, baseTenacity: 0,
@@ -41,6 +42,7 @@ export function initLane(w) {
     w.units.push(npc(w, 'crystal', t, LANE.crystal.x * side(t), LANE.crystal.y, { r: C.r, hp: C.hp, extra: { structure: true, fixed: true, streak: 0, streakId: 0, cfg: C } }));
   }
   updateProtection(w);
+  initJungle(w);
   for (const u of w.units) recompute(w, u);
 }
 
@@ -88,6 +90,7 @@ export function laneThink(w) {
   for (const u of w.units) {
     if (!u.npc || u.dead) continue;
     if (u.kind === 'minion') thinkMinion(w, u, heroes, now);
+    else if (u.neutral) thinkNeutral(w, u, attackTick);
     else thinkStructure(w, u, heroes, now);
   }
 }
@@ -131,7 +134,7 @@ function thinkMinion(w, u, heroes, now) {
     if (!nt && !(t && t.kind === 'minion')) {
       let bm = null, bmd = LANE.aggro, bs = null, bsd = LANE.aggro, bh = null, bhd = LANE.aggro;
       for (const o of w.units) {
-        if (o.dead || o.teamId === u.teamId || o.flags.untargetable) continue;
+        if (o.dead || o.teamId === u.teamId || o.flags.untargetable || o.neutral) continue;
         const d = d2(u, o) - o.radius;
         if (d > LANE.aggro) continue;
         if (o.kind === 'minion') { if (d < bmd) { bmd = d; bm = o; } }
@@ -161,7 +164,7 @@ function thinkMinion(w, u, heroes, now) {
 function thinkStructure(w, u, heroes, now) {
   const c = u.cfg;
   let t = getUnit(w, u.tg);
-  const inRange = o => o && !o.dead && o.teamId !== u.teamId && !o.flags.untargetable && d2(u, o) <= c.range + o.radius;
+  const inRange = o => o && !o.dead && o.teamId !== u.teamId && !o.neutral && !o.flags.untargetable && d2(u, o) <= c.range + o.radius;
   if (!inRange(t)) { t = null; u.tg = 0; }
   if (u.atkT < 0) {
     const help = helpTarget(w, u, heroes, now, c.range);
@@ -198,6 +201,7 @@ export function updateLane(w) {
   m.phaseT = Math.max(0, ECONOMY.timeLimit - m.roundTime);
   if (m.roundTime >= m.nextWave - 1e-9) { spawnWave(w); m.nextWave += LANE.waveInterval; }
   for (const p of w.players) { p.gold += ECONOMY.passivePerSec * DT; giveXp(w, p, LEVELS.passivePerSec * DT); }
+  updateJungle(w);
   let anyDead = false;
   for (const u of w.units) {
     if (u.npc) { if (u.dead) anyDead = true; continue; }
@@ -268,6 +272,7 @@ function give(w, p, a, x, y, why) {
 function onKill(w, t, src) {
   const m = w.match, E = ECONOMY;
   const heroP = u => (u && !u.npc ? w.players[u.playerSlot] : null);
+  if (t.neutral) { neutralKilled(w, t, src, give, giveXp); return; }
   if (t.kind === 'minion') {
     const killer = heroP(src);
     const reward = E.lastHit[t.mt] || 15;

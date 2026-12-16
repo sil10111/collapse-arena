@@ -8,6 +8,8 @@ import { castSpell } from './spells.js';
 import { SPELLS } from '../config/spells.js';
 import { fireArrow, stepLight, castAegis, aegisTick, aegisCheck, startLeap, fireBeam, splitDistOf, reachOf, cleanupArcher } from './shengshe.js';
 import { startRecall } from './lane.js';
+import { neutralHit } from './jungle.js';
+import { JUNGLE } from '../config/jungle.js';
 import { HERO2_KINDS, startHero2, updateCast2, stepDart, dartJump, ramSweep, skyLand, ramSlamExtra, tickHero2, afterimageBonus, consumeAfterimage } from './heroes2.js';
 import { isRefineFull, refineTick, releaseBlast, cancelCharge, launchTongue, stepTongue, doSpit, flameTick, flameSteer, cleanupUnit, isSwallowed } from './tuntian.js';
 
@@ -328,6 +330,7 @@ function damageMultOf(w, src, t) {
   let m = 1;
   if (src.statuses.some(s => s.type === 'frenzy')) m += SPELLS.frenzy.dmg;
   if (src.statuses.some(s => s.type === 'rune')) m += w.map.rune.dmgBonus;
+  if (src.statuses.some(s => s.type === 'dragon')) m += JUNGLE.dragon.reward.dmg;
   if (hasAug(src, 'fullPower') && isRefineFull(src)) m += AUGMENT_BY_ID.fullPower.dmg;
   if (hasAug(src, 'honedEdge')) m += AUGMENT_BY_ID.honedEdge.dmg;
   if (hasAug(src, 'collapseAdapt') && Math.abs(Math.hypot(src.x, src.y) - w.match.zoneR) <= AUGMENT_BY_ID.collapseAdapt.edgeDist) m += AUGMENT_BY_ID.collapseAdapt.dmg;
@@ -353,6 +356,7 @@ export function dealDamage(w, src, t, base, type, opt = {}) {
   const sh = shieldTotal(t);
   const hadStone = t.passiveId === 'stoneBody' && t.shields.some(s => s.src === 'stoneBody');
   if (src && !src.npc && src.teamId !== t.teamId) t.lastHeroDmgAt = w.time;
+  if (t.neutral) neutralHit(w, t, src);
   if (sh > 0 && amt > 0) {
     const brk = hasAug(src, 'shieldBreaker') ? AUGMENT_BY_ID.shieldBreaker.vsShieldMult : 1;
     const raw = Math.min(sh, amt * brk);

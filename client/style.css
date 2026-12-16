@@ -267,3 +267,5 @@ footer { font-size: 11px; color: #64748b; text-align: center; }
 .acard:has(.atag.ex) { border-color: color-mix(in srgb, var(--c, #fbbf24) 55%, var(--line)); }
 @media (max-height: 430px) { .acard { padding: 7px 6px; gap: 3px; } .acard i { width: 28px; height: 28px; font-size: 13px; margin-bottom: 0; } .acard b { font-size: 13px; } .acard span { font-size: 10.5px; line-height: 1.35; } .atag { font-size: 9.5px; padding: 2px 6px; } .augs { gap: 7px; } }
 
+
+.seg.seg2 { grid-template-columns: repeat(2, 1fr); margin: 2px 0 8px; }
