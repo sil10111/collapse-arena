@@ -19,7 +19,7 @@ export const AI_PEAK = {
   recallGoldMargin: 0,         // 金币 ≥ 下一件成装价格 + margin 且安全：回城购买
   fountainHealTo: 0.9,
   fightRange: 760,             // 团队集火目标搜索半径（以队友为中心）
-  helpRange: 1200, defendRange: 1000,             // 队友交战时前来支援的距离
+  helpRange: 1200, defendRange: 1000, defendRadius: 560,             // 队友交战时前来支援的距离
   outnumberRatio: 1.25,        // 敌方战力 / 我方战力 超过此值：撤退
   punishHp: 0.35,              // 敌人低于此血量：追击收割（未在敌塔下或可击杀）
   carryHoldDist: 430,          // 后排 / 刺客等待前排开团时保持的距离
