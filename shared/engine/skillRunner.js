@@ -8,6 +8,7 @@ import { castSpell } from './spells.js';
 import { SPELLS } from '../config/spells.js';
 import { fireArrow, stepLight, castAegis, aegisTick, aegisCheck, startLeap, fireBeam, splitDistOf, reachOf, cleanupArcher } from './shengshe.js';
 import { startRecall } from './lane.js';
+import { HERO2_KINDS, startHero2, updateCast2, stepDart, dartJump, ramSweep, skyLand, ramSlamExtra, tickHero2, afterimageBonus, consumeAfterimage } from './heroes2.js';
 import { isRefineFull, refineTick, releaseBlast, cancelCharge, launchTongue, stepTongue, doSpit, flameTick, flameSteer, cleanupUnit, isSwallowed } from './tuntian.js';
 
 export const SLOTS = ['basic', 's1', 's2', 's3', 'sp'];
@@ -100,6 +101,7 @@ export function tryStart(w, u, slot, ax, ay, ph) {
   if (!sk) return false;
   const f = u.flags;
   if (sk.kind === 'tongue' && u.devouredTargetId) return doSpit(w, u, ax, ay);   // 二段：吐出
+  if (sk.kind === 'shadowDart' && u.dart) return dartJump(w, u);             // 影遁二段：瞬移到影镖
   if (u.dash) return false;
   if (u.cast) {
     // 技能可以取消普攻后摇
@@ -119,6 +121,7 @@ export function tryStart(w, u, slot, ax, ay, ph) {
   u.facing = Math.atan2(dir.y, dir.x);
   const cd = cooldownFor(u, slot, sk);
   const kind = slot === 'basic' ? 'basic' : sk.kind;
+  if (HERO2_KINDS.has(kind)) return startHero2(w, u, slot, sk, dir, ax, ay, cd);
   if (kind !== 'chargeBlast') { u.cds[slot] = w.debug.infiniteCd ? 0 : cd; }   // 蓄力技能在松手时进入冷却
   u.cdMax[slot] = cd;
   if (kind === 'chargeBlast') {
@@ -162,6 +165,7 @@ export function tickUnitTimers(w, u, dt) {
     if (s === 'basic') u.cds[s] = Math.max(0, u.cds[s] - dt * fr);
     else u.cds[s] = Math.max(0, u.cds[s] - dt * rate * fr);
   }
+  if (u.heroId === 'yesuo' || u.heroId === 'panyue') tickHero2(w, u, dt, rate * fr, u.heroId === 'yesuo' ? cooldownFor(u, 's1', skillOf(u, 's1')) : 0);
   refineTick(w, u, dt);
   aegisTick(w, u, dt);
   if (u.combo.timer > 0) { u.combo.timer -= dt; if (u.combo.timer <= 0) { u.combo.timer = 0; u.combo.idx = 0; } }
@@ -186,9 +190,9 @@ export function updateCasts(w) {
     if (u.dead || !u.cast) continue;
     const c = u.cast, f = u.flags;
     const sk = skillOf(u, c.slot);
-    const interrupted = f.stunned || (c.slot === 'basic' ? f.disarmed : (f.silenced || ((c.kind === 'dashStrike' || c.kind === 'leap') && f.rooted)));
+    const interrupted = f.stunned || (c.slot === 'basic' ? f.disarmed : (f.silenced || ((c.kind === 'dashStrike' || c.kind === 'leap' || c.kind === 'groundRam' || c.kind === 'skyfall' || c.kind === 'shuttle') && f.rooted)));
     if (interrupted) {
-      if (c.phase === 'windup') u.cds[c.slot] = 0;            // 前摇被打断：冷却回滚
+      if (c.phase === 'windup') { u.cds[c.slot] = 0; if (c.kind === 'shuttle') { u.charges++; u.lockT = 0; } }            // 前摇被打断：冷却回滚
       if (c.kind === 'chargeBlast') u.cds[c.slot] = Math.min(u.cds[c.slot], 1);
       if (c.kind === 'counterStance') endStance(w, u, false);
       if (u.dash && u.dash.cast === c) u.dash = null;
@@ -242,7 +246,7 @@ export function updateCasts(w) {
         if (u.cast === c && c.t >= sk.dur - 1e-9) { u.cast = null; emit(w, { e: 'flameEnd', u: u.id }); }
         break;
       }
-      default: u.cast = null;
+      default: if (!updateCast2(w, u, c, sk)) u.cast = null;
     }
   }
 }
@@ -264,25 +268,27 @@ function coneTargets(w, u, ax, ay, range, coneDeg) {
 function doBasicHit(w, u, c) {
   const b = heroOf(u).basic;
   if (b.kind === 'lightArrow') { fireArrow(w, u, c); return; }
-  const idx = u.combo.idx % 3;
+  const nh = b.hits.length, idx = u.combo.idx % nh, last = idx === nh - 1;
   const pas = passiveOf(u);
   const range = b.range + (stillWaterShielded(u) ? pas.rangeBonus : 0) + augVal(u, 'bladeDance', 'rangeBonus');
   let dmg = b.hits[idx] * (1 + augVal(u, 'bladeDance', 'basicDmg'));
-  if (idx === 2 && hasAug(u, 'swiftBlade')) dmg += AUGMENT_BY_ID.swiftBlade.thirdBonus;
+  if (last && hasAug(u, 'swiftBlade')) dmg += AUGMENT_BY_ID.swiftBlade.thirdBonus;
+  const aiBonus = afterimageBonus(w, u);
   const targets = coneTargets(w, u, c.ax, c.ay, range, b.coneDeg);
   emit(w, { e: 'swing', u: u.id, cb: idx, ax: round2(c.ax), ay: round2(c.ay), r: range, n: targets.length });
   for (const t of targets) {
-    dealDamage(w, u, t, dmg, 'phys', { kind: 'basic', combo: idx });
-    if (idx === 2) applyStatus(w, t, { type: 'slow', key: 'slow_basic3', pct: b.thirdSlowPct, dur: b.thirdSlowDur, src: u.id });
+    dealDamage(w, u, t, dmg + aiBonus, 'phys', { kind: 'basic', combo: idx });
+    if (last && b.thirdShadow && !t.dead) dealDamage(w, u, t, b.thirdShadow, 'magic', { kind: 'basic', combo: idx });
+    if (last && b.thirdSlowPct) applyStatus(w, t, { type: 'slow', key: 'slow_basic3', pct: b.thirdSlowPct, dur: b.thirdSlowDur, src: u.id });
     if (u.nextBasicSlow) {
       const a = AUGMENT_BY_ID.blinkStep;
       applyStatus(w, t, { type: 'slow', key: 'slow_blink', pct: a.slowPct, dur: a.slowDur, src: u.id });
     }
-    onHeroHit(w, u, t, { third: idx === 2, skill: false });
+    onHeroHit(w, u, t, { third: last, skill: false });
   }
-  if (targets.length) u.nextBasicSlow = false;
-  if (idx === 2 && u.flags.canMove) u.dash = { kind: 'lunge', dirX: c.ax, dirY: c.ay, speed: b.thirdStep / b.thirdStepTime, remaining: b.thirdStep, sweep: false };
-  u.combo.idx = (idx + 1) % 3;
+  if (targets.length) { u.nextBasicSlow = false; if (aiBonus) consumeAfterimage(w, u); }
+  if (last && b.thirdStep > 0 && u.flags.canMove) u.dash = { kind: 'lunge', dirX: c.ax, dirY: c.ay, speed: b.thirdStep / b.thirdStepTime, remaining: b.thirdStep, sweep: false };
+  u.combo.idx = (idx + 1) % nh;
   u.combo.timer = b.comboWindow;
 }
 
@@ -326,7 +332,7 @@ function damageMultOf(w, src, t) {
   if (hasAug(src, 'honedEdge')) m += AUGMENT_BY_ID.honedEdge.dmg;
   if (hasAug(src, 'collapseAdapt') && Math.abs(Math.hypot(src.x, src.y) - w.match.zoneR) <= AUGMENT_BY_ID.collapseAdapt.edgeDist) m += AUGMENT_BY_ID.collapseAdapt.dmg;
   if (hasAug(src, 'shieldBreaker') && shieldTotal(t) > 0) m += AUGMENT_BY_ID.shieldBreaker.shieldedBonus;
-  for (const s of t.statuses) if (s.type === 'holyMark' && s.src === src.id) { m += s.pct; break; }   // 圣痕：仅放大施加者的伤害
+  for (const s of t.statuses) if ((s.type === 'holyMark' || s.type === 'quakeMark') && s.src === src.id) { m += s.pct; break; }   // 圣痕：仅放大施加者的伤害
   if (src.statuses.some(s => s.type === 'weakened')) m *= 1 - SPELLS.weaken.enemyDmgDown;
   return m;
 }
@@ -345,6 +351,8 @@ export function dealDamage(w, src, t, base, type, opt = {}) {
   amt = Math.max(0, amt);
   let absorbed = 0;
   const sh = shieldTotal(t);
+  const hadStone = t.passiveId === 'stoneBody' && t.shields.some(s => s.src === 'stoneBody');
+  if (src && !src.npc && src.teamId !== t.teamId) t.lastHeroDmgAt = w.time;
   if (sh > 0 && amt > 0) {
     const brk = hasAug(src, 'shieldBreaker') ? AUGMENT_BY_ID.shieldBreaker.vsShieldMult : 1;
     const raw = Math.min(sh, amt * brk);
@@ -352,6 +360,7 @@ export function dealDamage(w, src, t, base, type, opt = {}) {
     absorbed = raw;
     amt = Math.max(0, amt - raw / brk);
     aegisCheck(w, t);                                       // 圣盾被打破：立即失去增益
+    if (hadStone && !t.shields.some(s => s.src === 'stoneBody')) emit(w, { e: 'rockBreak', u: t.id, x: Math.round(t.x), y: Math.round(t.y) });
   }
   t.hp = Math.max(0, t.hp - amt);
   t.lastDamagedAt = w.time;
@@ -384,7 +393,7 @@ export function dealDamage(w, src, t, base, type, opt = {}) {
 }
 
 function kill(w, t, src) {
-  t.hp = 0; t.dead = true; t.cast = null; t.dash = null; t.forced = null;
+  t.hp = 0; t.dead = true; t.cast = null; t.dash = null; t.forced = null; t.dart = null;
   cleanupUnit(w, t);
   cleanupArcher(t);
   t.statuses = []; t.shields = []; t.windStacks = 0;
@@ -396,6 +405,7 @@ function kill(w, t, src) {
 
 /** S1 突进路径命中 */
 export function dashSweep(w, u, x0, y0, x1, y1, d) {
+  if (d.ram) { ramSweep(w, u, x0, y0, x1, y1, d); return; }
   const c = d.cast;
   if (!c) return;
   const sk = skillOf(u, 's1');
@@ -413,6 +423,7 @@ export function dashSweep(w, u, x0, y0, x1, y1, d) {
 
 export function onDashEnd(w, u, interrupted, d) {
   if (d.kind === 'leap' && u.cast && u.cast === d.cast) u.cast = null;
+  if (d.sky) skyLand(w, u, d);
   if (d.kind === 's1') {
     if (u.cast && u.cast === d.cast) u.cast = null;
     if (!interrupted && hasAug(u, 'blinkStep')) {
@@ -429,7 +440,7 @@ export function onWallSlam(w, u, f, h, speed) {
   const src = f.src != null ? getUnit(w, f.src) : null;
   emit(w, { e: 'wallSlam', u: u.id, x: Math.round(h.x), y: Math.round(h.y), k: h.kind, v: Math.round(speed) });
   let stun = 0;
-  if (f.slam) { dealDamage(w, src, u, f.slam.dmg, 'phys', { kind: 'skill', slam: true }); stun += f.slam.stun; }
+  if (f.slam) { dealDamage(w, src, u, f.slam.dmg, 'phys', { kind: 'skill', slam: true }); stun += f.slam.stun || 0; if (f.slam.extra && !u.dead) ramSlamExtra(w, u, f); }
   if (hasAug(src, 'aftershock') && !u.dead) {
     const a = AUGMENT_BY_ID.aftershock;
     dealDamage(w, src, u, u.maxHp * a.slamMaxHpPct, 'true', { kind: 'skill', slam: true });
@@ -442,6 +453,7 @@ export function onWallSlam(w, u, f, h, speed) {
 export function updateProjectiles(w) {
   const keep = [];
   for (const p of w.projectiles) {
+    if (p.kind === 'dart') { if (stepDart(w, p)) keep.push(p); continue; }
     if (p.kind === 'tongue') { if (stepTongue(w, p)) keep.push(p); continue; }
     if (p.kind === 'arrow' || p.kind === 'shard' || p.kind === 'sigil') { if (stepLight(w, p)) keep.push(p); continue; }
     const owner = getUnit(w, p.owner);

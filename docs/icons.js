@@ -25,6 +25,18 @@ export const ICONS = {
   shengshe_s2: S(`<circle cx="15" cy="34" r="9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-dasharray="4 3" opacity=".8"/><path d="M22 27q8-16 22-19-6 6-8 12 5-1 8 0-7 6-14 7z" fill="currentColor"/><path d="M22 27q-2-12 6-20-1 7 0 11z" fill="currentColor" opacity=".6"/>`),
   shengshe_s3: S(`<path d="M4 20h40v8H4z" fill="currentColor" opacity=".3"/><path d="M4 22.5h40v3H4z" fill="currentColor"/><circle cx="8" cy="24" r="6" fill="currentColor"/><g ${line} stroke-width="2.4"><path d="M18 14l4 6M30 14l-4 6M18 34l4-6M30 34l-4-6" opacity=".75"/></g><path d="M40 16l4 8-4 8" fill="none" stroke="currentColor" stroke-width="2.6"/>`),
   hero_shengshe: S(`<circle cx="24" cy="24" r="15" fill="#3a2f12" stroke="#fde68a" stroke-width="3"/><path d="M14 13q-6 11 0 22" fill="none" stroke="#fef3c7" stroke-width="2.6" stroke-linecap="round"/><path d="M14 24h26" stroke="#fef3c7" stroke-width="2.4" stroke-linecap="round"/><path d="M40 24l-6-4v8z" fill="#fde68a"/><circle cx="24" cy="24" r="3" fill="#fbbf24"/>`),
+  // —— 夜梭 ——
+  yesuo_basic: S(`<path d="M8 40 30 12l4 2-20 28z" fill="currentColor"/><path d="M40 40 18 12l-4 2 20 28z" fill="currentColor" opacity=".7"/><g ${line} stroke-width="2.2" opacity=".8"><path d="M6 24q6-4 12-2M42 24q-6-4-12-2"/></g>`),
+  yesuo_s1: S(`<g fill="currentColor"><path d="M26 14 44 24 26 34l4-10z"/><path d="M15 17 27 24l-12 7 3-7z" opacity=".55"/><path d="M5 19 14 24l-9 5 2-5z" opacity=".3"/></g><ellipse cx="9" cy="38" rx="7" ry="3" fill="currentColor" opacity=".45"/>`),
+  yesuo_s2: S(`<path d="M8 40 34 14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-dasharray="3 4" opacity=".7"/><path d="M42 6 30 12l3 3-3 3 12-6z" fill="currentColor"/><circle cx="12" cy="36" r="7" fill="none" stroke="currentColor" stroke-width="2.6"/><circle cx="12" cy="36" r="2.6" fill="currentColor"/>`),
+  yesuo_s3: S(`<circle cx="24" cy="24" r="19" fill="currentColor" opacity=".18"/><g ${line} stroke-width="3"><path d="M24 24c0-6 6-8 9-4s-1 12-9 12-13-7-11-14 10-11 17-9"/></g><circle cx="24" cy="24" r="3.4" fill="currentColor"/>`),
+  hero_yesuo: S(`<circle cx="24" cy="24" r="16" fill="#1b0f33" stroke="#a78bfa" stroke-width="3"/><path d="M14 30 30 12M34 30 18 12" stroke="#ede9fe" stroke-width="2.6" stroke-linecap="round"/><circle cx="24" cy="27" r="3" fill="#7c3aed"/>`),
+  // —— 磐岳 ——
+  panyue_basic: S(`<rect x="27" y="6" width="14" height="20" rx="2" transform="rotate(35 34 16)" fill="currentColor"/><path d="M8 42 28 18" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>`),
+  panyue_s1: S(`<path d="M18 13h14l10 11-10 11H18l4-11z" fill="currentColor"/><g ${line} stroke-width="2.4" opacity=".7"><path d="M4 18h9M2 24h12M4 30h9"/></g><path d="M44 10l-3 6 3 4-2 5" fill="none" stroke="currentColor" stroke-width="2" opacity=".8"/>`),
+  panyue_s2: S(`<path d="M24 40 6 16a28 28 0 0 1 36 0z" fill="currentColor" opacity=".25"/><g ${line} stroke-width="2.6"><path d="M24 40 14 22M24 40l0-20M24 40l10-18"/></g><g fill="currentColor"><path d="M10 10l4-3 3 3-3 3z"/><path d="M23 5l3-2 3 3-3 2z"/><path d="M35 9l4-2 2 4-4 1z"/></g>`),
+  panyue_s3: S(`<circle cx="24" cy="30" r="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-dasharray="4 3" opacity=".8"/><path d="M24 4l7 10h-4v9h-6v-9h-4z" fill="currentColor"/><g ${line} stroke-width="2.2"><path d="M24 30l-9 8M24 30l10 7M24 30l-1 12M24 30l-12-2M24 30l12-3"/></g>`),
+  hero_panyue: S(`<path d="M24 7 37 13 41 26 35 38 24 42 13 38 7 26 11 13z" fill="#2b2112" stroke="#d6a84f" stroke-width="3"/><path d="M16 20l8 4 7-6M24 24l-3 10" fill="none" stroke="#fcd34d" stroke-width="2" stroke-linecap="round"/>`),
   // 小技能
   flash: S(`<path d="M28 4 11 27h11l-3 17 18-24H26z" fill="currentColor"/>`),
   frenzy: S(`<path d="M24 4c2 9 12 13 12 25 0 8-5 14-12 14s-12-6-12-14c0-5 3-8 5-11 0 6 3 8 5 8-2-8 0-15 2-22z" fill="currentColor"/><path d="M24 26c1 4 5 5 5 10 0 3-2 5-5 5s-5-2-5-5c0-3 2-4 3-6 0 2 1 3 2 3z" fill="#0b1220" opacity=".55"/>`),
@@ -33,4 +45,4 @@ export const ICONS = {
   sprint: S(`<g ${line} stroke-width="4"><path d="M10 11l14 13-14 13"/><path d="M25 11l14 13-14 13"/></g><g ${line} stroke-width="2.4" opacity=".6"><path d="M4 18h5M4 30h5"/></g>`),
 };
 export const SLOT_COLORS = { basic: '#38bdf8', s1: '#5eead4', s2: '#fbbf24', s3: '#fb7185' };
-export const HERO_SLOT_COLORS = { duanfeng: SLOT_COLORS, tuntian: { basic: '#c084fc', s1: '#f59e0b', s2: '#f472b6', s3: '#fb923c' }, shengshe: { basic: '#fde68a', s1: '#93c5fd', s2: '#5eead4', s3: '#fbbf24' } };
+export const HERO_SLOT_COLORS = { duanfeng: SLOT_COLORS, tuntian: { basic: '#c084fc', s1: '#f59e0b', s2: '#f472b6', s3: '#fb923c' }, shengshe: { basic: '#fde68a', s1: '#93c5fd', s2: '#5eead4', s3: '#fbbf24' }, yesuo: { basic: '#c4b5fd', s1: '#a78bfa', s2: '#8b5cf6', s3: '#d8b4fe' }, panyue: { basic: '#fcd34d', s1: '#d6a84f', s2: '#f59e0b', s3: '#fde68a' } };

@@ -83,14 +83,16 @@ function fight(ai, w, me, en, out) {
   }
   const act = (slot, x, y, ph) => out.acts.push(ph ? { slot, ax: x, ay: y, seq: ++ai.seq, ph } : { slot, ax: x, ay: y, seq: ++ai.seq });
   const ready = s => me.cds[s] <= 0 && !me.cast && !me.dash;
-  const tt = me.heroId === 'tuntian', ss = me.heroId === 'shengshe';
+  const tt = me.heroId === 'tuntian', ss = me.heroId === 'shengshe', ys = me.heroId === 'yesuo', py = me.heroId === 'panyue';
+  if (ys) thinkYesuo(ai, w, me, en, { dir, d, ax, ay, act, ready });
+  if (py) thinkPanyue(ai, w, me, en, { dir, d, ax, ay, act, ready });
   if (ss && myR <= zr - 70) { const k = thinkShengshe(ai, w, me, en, { dir, d, ax, ay, act, ready }); mx = k.mx; my = k.my; }
   if (tt) { thinkTuntian(ai, w, me, en, { dir, d, ax, ay, act, ready }); if (me.devouredTargetId) { mx = dir.x * 0.3; my = dir.y * 0.3; } }
   const ec = en.cast;
   const threat = ec && (ec.phase === 'windup' || ec.phase === 'active') && ec.kind !== 'counterStance' &&
     d < (ec.slot === 's3' ? (en.heroId === 'shengshe' ? 1150 : 560) : ec.slot === 's1' ? 400 : en.heroId === 'shengshe' ? 700 : 175);
   const enInStance = ec && ec.kind === 'counterStance';
-  if (tt || ss) { /* 吞天之兽 / 神圣射手技能已在各自的 think 中决策 */ }
+  if (tt || ss || ys || py) { /* 吞天之兽 / 神圣射手技能已在各自的 think 中决策 */ }
   else if (threat && ready('s2') && me.flags.canCast && rng() < lv.blockChance) act('s2', 0, 0);
   else if (threat && ec.slot === 's3' && rng() < lv.dodgeChance) { mx = -dir.y * ai.strafe; my = dir.x * ai.strafe; }
   else if (enInStance && rng() < lv.aggression) { mx = -dir.x; my = -dir.y; }   // 不打架势中的对手
@@ -228,6 +230,29 @@ function laneThink(ai, w, me, en, out) {
 }
 
 /** 神圣射手 AI：保持距离风筝、受威胁开盾、被近身时向外跃迁、对手被控或对齐时放光束；返回移动向量 */
+/** 夜梭：穿梭贴身 / 影镖追击 / 暗渊控场 */
+function thinkYesuo(ai, w, me, en, { dir, d, ax, ay, act, ready }) {
+  const rng = ai.rng, lv = ai.lv, free = !me.cast && !me.dash;
+  if (!free || !me.flags.canCast) { if (d <= 125 && me.flags.canAttack && ready('basic')) act('basic', ax, ay); return; }
+  const s3 = HEROES.yesuo.skills[2];
+  if (me.dart && (me.dart.tid === en.id ? d > 140 : Math.hypot(me.dart.x - en.x, me.dart.y - en.y) < d - 120) && rng() < 0.5 + lv.aggression * 0.4) { act('s2', 0, 0); return; }
+  if (d <= 125 && ready('basic')) { act('basic', ax, ay); return; }
+  if (d < s3.range && me.cds.s3 <= 0 && rng() < 0.35 * lv.aggression + (en.flags.slowPct > 0.2 ? 0.3 : 0)) { const k = 0.25 + 0.75 * Math.max(0, Math.min(1, (d - s3.minRange) / (s3.range - s3.minRange))); act('s3', ax * k, ay * k); return; }
+  if (!me.dart && d < 500 && me.cds.s2 <= 0 && rng() < 0.5 * lv.aggression) { act('s2', ax, ay); return; }
+  if (me.charges > 0 && me.cds.s1 <= 0 && d > 140 && d < 330 && rng() < 0.45 * lv.aggression) { act('s1', ax, ay); return; }
+  if (me.charges > 0 && me.cds.s1 <= 0 && me.hp / me.maxHp < 0.25 && d < 200 && rng() < 0.3) act('s1', -dir.x, -dir.y);
+}
+/** 磐岳：冲撞开团 / 近身击飞 / 天崩落地 */
+function thinkPanyue(ai, w, me, en, { dir, d, ax, ay, act, ready }) {
+  const rng = ai.rng, lv = ai.lv;
+  if (me.cast || me.dash || !me.flags.canCast) { if (d <= 150 && me.flags.canAttack && ready('basic')) act('basic', ax, ay); return; }
+  const s3 = HEROES.panyue.skills[2];
+  if (d < 200 && ready('s2') && rng() < 0.55 * lv.aggression + 0.2) { act('s2', ax, ay); return; }
+  if (d > 150 && d < 360 && ready('s1') && rng() < 0.5 * lv.aggression) { act('s1', ax, ay); return; }
+  if (d > 160 && d < s3.range + 40 && ready('s3') && rng() < 0.35 * lv.aggression + (en.flags.stunned ? 0.3 : 0)) { const k = 0.25 + 0.75 * Math.max(0, Math.min(1, (Math.min(d, s3.range) - s3.minRange) / (s3.range - s3.minRange))); act('s3', ax * k, ay * k); return; }
+  if (d <= 150 && ready('basic')) act('basic', ax, ay);
+}
+
 function thinkShengshe(ai, w, me, en, { dir, d, ax, ay, act, ready }) {
   const lv = ai.lv, rng = ai.rng, H = HEROES.shengshe;
   const reach = H.basic.splitDist + H.basic.shardRange + (me.aegis ? H.skills[0].rangeBonus : 0);

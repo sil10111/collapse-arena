@@ -2,6 +2,7 @@
 import { HEROES } from '../shared/config/heroes/index.js';
 import { MAPS } from '../shared/config/maps.js';
 import { LANE } from '../shared/config/lane.js';
+import { drawZones, drawTele2, drawAim2, drawMarks2, drawHero2, drawDarts, drawDart, drawFx2 } from './fx2.js';
 
 const C = {
   bg: '#0a0f1c', floor: '#111a2c', floor2: '#0e1626', line: 'rgba(148,163,184,0.10)', wall: '#334155',
@@ -12,7 +13,7 @@ const STATUS_ICON = {
   stun: ['晕', '#facc15'], knockup: ['飞', '#facc15'], knockback: ['退', '#facc15'], pull: ['拉', '#facc15'],
   silence: ['默', '#a78bfa'], root: ['定', '#a78bfa'], disarm: ['械', '#a78bfa'], slow: ['缓', '#60a5fa'],
   amp: ['破', '#ef4444'], frenzy: ['狂', '#f97316'], weakened: ['弱', '#a78bfa'], sprint: ['疾', '#2dd4bf'], dot: ['灼', '#f97316'], unstoppable: ['霸', '#fbbf24'], rune: ['锋', '#fb923c'],
-  haste: ['疾', '#34d399'], tenacity: ['韧', '#94a3b8'], dmgReduce: null, cleanseGrace: ['净', '#e2e8f0'], untargetable: ['隐', '#e2e8f0'],
+  haste: ['疾', '#34d399'], dartMark: ['镖', '#a78bfa'], quakeMark: ['震', '#fcd34d'], tenacity: ['韧', '#94a3b8'], dmgReduce: null, cleanseGrace: ['净', '#e2e8f0'], untargetable: ['隐', '#e2e8f0'],
 };
 const TAU = Math.PI * 2;
 
@@ -71,15 +72,18 @@ export class Renderer {
       this.shake *= 0.82;
     } else this.shake = 0;
     if (lane) { this.drawLane(state, t); this.drawStructures(state, me, t); } else this.drawArena(state, t, false);
+    drawZones(this, state, me, t);
     for (const u of state.u) if (!u.dead) { this.drawTelegraph(u, me, t); this.drawAura(u, me, t); }
     if (aim && myU && !myU.dead) this.drawAimPreview(myU, aim);
     for (const u of state.u) if (!u.dead && u.lt) this.drawLatch(u, state, me, t);
     for (const p of state.pr) this.drawProjectile(p, me, state, t);
+    drawDarts(this, state, me, t);
     this.drawTrails(state, t);
     const sorted = state.u.filter(u => !u.dv && !(lane && u.dead)).sort((a, b) => a.y - b.y);
     if (lane) this.drawMinions(state, me, t);
     for (const u of sorted) this.drawUnit(u, me, t, state);
     this.drawFx(t);
+    drawFx2(this, t);
     for (const u of sorted) if (!u.dead) { this.drawOverhead(u, me, t, state); if (u.rc) this.drawRecall(u, t); }
     this.drawNums(t);
     if (lane) this.drawMinimap(state, me, t);
@@ -303,6 +307,7 @@ export class Renderer {
   /** 地面引导：前摇进度、技能范围 */
   drawTelegraph(u, me, t) {
     const c = u.c; if (!c) return;
+    if (drawTele2(this, u, me, t)) return;
     const ctx = this.ctx, s = this.cam.s, p = this.ws(u.x, u.y), col = this.col(u, me);
     const hero = HEROES[u.h];
     const ang = Math.atan2(c.ay, c.ax);
@@ -424,6 +429,7 @@ export class Renderer {
   drawAimPreview(u, aim) {
     const hero = HEROES[u.h], s = this.cam.s, p = this.ws(u.x, u.y);
     const ang = Math.atan2(aim.dy, aim.dx);
+    if (drawAim2(this, u, aim)) return;
     if (aim.slot === 'sp') {
       if (u.sp !== 'flash') return;
       const map = MAPS.shatterRing, R = 250, ok = (x, y) => Math.hypot(x, y) <= map.radius - u.r - 0.5 && map.pillars.every(q => Math.hypot(x - q.x, y - q.y) >= q.r + u.r + 0.5);
@@ -476,6 +482,7 @@ export class Renderer {
 
   drawProjectile(pr, me, state, t) {
     const ctx = this.ctx, s = this.cam.s, p = this.ws(pr.x, pr.y);
+    if (pr.k === 'dart') { drawDart(this, pr, t); return; }
     if (pr.k === 'sigil') {   // 光翼圣印：延迟期间逐渐填满的定身圈
       const R = pr.w / 2 * s, k = Math.min(1, pr.tr / Math.max(0.01, pr.rg)), col = pr.tm === me.team ? '#5eead4' : '#fb7185';
       ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, TAU); ctx.fillStyle = hexA(col, 0.06 + 0.16 * k); ctx.fill();
@@ -651,6 +658,8 @@ export class Renderer {
     if (st.dot) {   // 灼烧余烬
       for (let i = 0; i < 6; i++) { const ph = ((t * 0.0015 + i / 6) % 1), a = i * 2.4; ctx.beginPath(); ctx.arc(p.x + Math.cos(a) * r * 0.8, y - ph * 34 * s + Math.sin(a) * r * 0.3, (3.2 - ph * 2.2) * Math.max(0.7, s), 0, TAU); ctx.fillStyle = hexA(ph < 0.5 ? '#fbbf24' : '#f97316', 0.9 * (1 - ph)); ctx.fill(); }
     }
+    drawMarks2(this, u, me, t, p, y, r);
+    if (u.h === 'yesuo' || u.h === 'panyue') { drawHero2(this, u, me, t, p, y, r, col, state); return; }
     if (u.h === 'tuntian') { this.drawBeast(u, me, t, p, y, r, col, state); return; }
     if (u.h === 'shengshe') { this.drawArcher(u, me, t, p, y, r, col); return; }
     // 本体

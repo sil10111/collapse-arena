@@ -84,6 +84,17 @@ function endForced(w, u) {
   recompute(w, u);
 }
 
+/** 被击退撞上防御塔 / 水晶：视同撞墙 */
+function hitStructure(w, u) {
+  if (w.match.mode !== '3v3') return null;
+  for (const s of w.units) {
+    if (!s.fixed || s.dead || s === u) continue;
+    const dx = u.x - s.x, dy = u.y - s.y, d = Math.hypot(dx, dy), m = s.radius + u.radius;
+    if (d < m && d > 1e-6) { const nx = dx / d, ny = dy / d; u.x = s.x + nx * m; u.y = s.y + ny * m; return { nx, ny, x: s.x + nx * s.radius, y: s.y + ny * s.radius, kind: 'tower' }; }
+  }
+  return null;
+}
+
 function moveForced(w, u) {
   const f = u.forced;
   const T = Math.max(f.dur, 1e-3);
@@ -96,7 +107,7 @@ function moveForced(w, u) {
     const sx = f.dirX * delta / steps, sy = f.dirY * delta / steps;
     for (let i = 0; i < steps; i++) {
       u.x += sx; u.y += sy;
-      const h = resolveStatic(w.map, u);
+      const h = resolveStatic(w.map, u) || hitStructure(w, u);
       if (h) {
         const into = -(f.dirX * h.nx + f.dirY * h.ny);
         if (into > 0.2) {
@@ -119,6 +130,12 @@ function moveDash(w, u) {
   if (!ok) { u.dash = null; w.fx.onDashEnd(w, u, true, d); return; }
   const step = Math.min(d.speed * DT, d.remaining);
   const x0 = u.x, y0 = u.y;
+  if (d.air) {                                     // 天崩：空中越过障碍，落地再解算
+    u.x += d.dirX * step; u.y += d.dirY * step; d.remaining -= step;
+    if (!inBounds(w.map, u.x, u.y, u.radius)) { u.x -= d.dirX * step; u.y -= d.dirY * step; d.remaining = 0; }
+    if (u.dash === d && d.remaining <= 0.01) { u.dash = null; w.fx.onDashEnd(w, u, false, d); }
+    return;
+  }
   const r = sweepMove(w.map, u, d.dirX * step, d.dirY * step, true);
   d.remaining -= step;
   if (d.sweep) w.fx.dashSweep(w, u, x0, y0, u.x, u.y, d);

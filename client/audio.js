@@ -18,7 +18,7 @@ const MEL = [
   [[0, 67, 3], [3, 72, 3], [6, 76, 2], [8, 79, 3], [11, 76, 2], [13, 74, 3]],
   [[0, 74, 3], [3, 71, 3], [6, 67, 2], [8, 69, 2], [10, 71, 2], [12, 74, 4]],
 ];
-const DUCK = { hit: 0.78, wallSlam: 0.5, clang: 0.6, counterSlash: 0.6, wave: 0.65, dash: 0.75, burst: 0.65, flash: 0.65, frenzy: 0.55, weaken: 0.55, cleanse: 0.6, sprint: 0.7, swing: 0.85, roar: 0.5, gulp: 0.6, spitLand: 0.6, flame: 0.75, beam: 0.55, aegisBreak: 0.65, holyBurst: 0.7, sigil: 0.75, death: 0.5, win: 0.6, lose: 0.6, fight: 0.6 };
+const DUCK = { skyLand: 0.4, collapse: 0.5, ramSlam: 0.5, ramHit: 0.6, quakeSlam: 0.6, markBurst: 0.65, hit: 0.78, wallSlam: 0.5, clang: 0.6, counterSlash: 0.6, wave: 0.65, dash: 0.75, burst: 0.65, flash: 0.65, frenzy: 0.55, weaken: 0.55, cleanse: 0.6, sprint: 0.7, swing: 0.85, roar: 0.5, gulp: 0.6, spitLand: 0.6, flame: 0.75, beam: 0.55, aegisBreak: 0.65, holyBurst: 0.7, sigil: 0.75, death: 0.5, win: 0.6, lose: 0.6, fight: 0.6 };
 const MIN_GAP = { hit: 0.05, zone: 0.4, click: 0.03, stack: 0.05, immune: 0.15, shield: 0.1, digest: 0.2, burn: 0.3, ttCharge: 0.2, flame: 0.2, refine: 0.3, arrow: 0.06, split: 0.06, holyStack: 0.08 };
 
 export class AudioEngine {

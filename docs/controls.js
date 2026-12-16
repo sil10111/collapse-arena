@@ -49,11 +49,11 @@ export class Controls {
     const cols = HERO_SLOT_COLORS[hero.id] || SLOT_COLORS;
     const ico = slot => ICONS[hero.id + '_' + slot] || ICONS[slot];
     this.spitMode = false;
-    const pos = { basic: [0, 0, 80], s1: [-112, 8, 64], s2: [-82, -86, 64], s3: [0, -118, 64], sp: [-184, -54, 56] };
+    const pos = { basic: [0, 0, 86], s1: [-120, 8, 70], s2: [-88, -92, 70], s3: [0, -127, 70], sp: [-196, -56, 60] };
     const wrap = (slot, kind, label, icon, color) => {
       const [dx, dy, sz] = pos[slot];
       return `<div class="sk-wrap sk-w-${slot}" style="--dx:${dx}px;--dy:${dy}px;--sz:${sz}px;--c:${color}">
-        <button class="sk${slot === 'basic' ? ' sk-basic' : ''}" data-slot="${slot}" data-kind="${kind}" aria-label="${label}" type="button">${icon}<span class="sk-cd"></span><b class="sk-num"></b></button><i class="sk-key">${keys[slot]}</i>
+        <button class="sk${slot === 'basic' ? ' sk-basic' : ''}" data-slot="${slot}" data-kind="${kind}" aria-label="${label}" type="button">${icon}<span class="sk-cd"></span><b class="sk-num"></b></button><i class="sk-key">${keys[slot]}</i><i class="sk-ch"></i>
         <span class="sk-lbl">${label}</span></div>`;
     };
     let html = wrap('basic', 'basic', hero.basic.short || '普攻', ico('basic'), cols.basic);
@@ -83,6 +83,25 @@ export class Controls {
     const lbl = el.parentElement.querySelector('.sk-lbl'); if (lbl) lbl.textContent = on ? '吐出' : this.hero.skills[1].short;
     el.classList.toggle('spit', on); el.parentElement.classList.toggle('spit', on);
   }
+  /** 定点技能：鼠标世界距离 -> 0.25..1 幅度（引擎按最小/最大施法距离还原） */
+  pointVec(slot, dx, dy, D) {
+    const sk = this.hero && this.hero.skills.find(s => s.slot === slot);
+    if (!sk || !sk.range || !(D < 9000)) return { x: dx, y: dy };
+    const k = 0.25 + 0.75 * Math.max(0, Math.min(1, (D - (sk.minRange || 0)) / (sk.range - (sk.minRange || 0))));
+    return { x: dx * k, y: dy * k };
+  }
+  /** 夜梭：穿梭充能数 + 影遁二段提示 */
+  setHero2(u) {
+    if (!this.hero || this.hero.id !== 'yesuo') return;
+    const w1 = this.skillEls.s1 && this.skillEls.s1.parentElement.querySelector('.sk-ch');
+    const n = String(u.ch ?? '');
+    if (w1 && w1.textContent !== n) w1.textContent = n;
+    const on = !!u.dk, el = this.skillEls.s2;
+    if (el && el.classList.contains('recast') !== on) {
+      el.classList.toggle('recast', on);
+      const lbl = el.parentElement.querySelector('.sk-lbl'); if (lbl) lbl.textContent = on ? '瞬影' : this.hero.skills[1].short;
+    }
+  }
   /** 炼化不足 1 格：3 技能灰显 */
   setResource(rs) {
     const el = this.skillEls.s3; if (!el) return;
@@ -101,6 +120,7 @@ export class Controls {
       if (kind === 'charge') { this.push(slot, 0, 0, 'down'); this.mouseCharge = { id: e.pointerId, slot, el }; el.classList.add('pressed', 'charging'); return; }
       const d = this.mouseDir || { x: 0, y: 0 };
       if (slot === 's2' && this.spitMode) { const v = this.spitVec(d.x, d.y, this.mouseDist / (320 * this.worldScale)); this.push(slot, v.x, v.y); return; }
+      if (kind === 'point') { const v = this.pointVec(slot, d.x, d.y, this.mouseDist / this.worldScale); this.push(slot, v.x, v.y); return; }
       this.push(slot, d.x, d.y);
       return;
     }
@@ -151,6 +171,7 @@ export class Controls {
         if (a.slot === 'basic') { if (![...this.aims.values()].some(x => x.slot === 'basic')) clearInterval(this.basicHold); return; }
         if (a.charge) { this.push(a.slot, 0, 0, a.cancel ? 'cancel' : 'up'); return; }
         if (a.cancel) return;
+        if (a.kind === 'point' && a.dragging) { const k = 0.25 + 0.75 * Math.max(0, Math.min(1, (a.dist - DRAG_THRESHOLD) / 90)); this.push(a.slot, a.dx * k, a.dy * k); return; }
         if (a.slot === 's2' && this.spitMode && a.dragging) { const v = this.spitVec(a.dx, a.dy, (a.dist - DRAG_THRESHOLD) / 80); this.push(a.slot, v.x, v.y); return; }
         this.push(a.slot, a.dragging ? a.dx : 0, a.dragging ? a.dy : 0);
       }
@@ -175,6 +196,7 @@ export class Controls {
       if (slot && !e.repeat) {
         const d = this.mouseDir || { x: 0, y: 0 };
         if (this.kinds[slot] === 'charge') { this.push(slot, 0, 0, 'down'); this.keyCharge = { code: e.code, slot }; const el = this.skillEls[slot]; if (el) el.classList.add('pressed', 'charging'); }
+        else if (this.kinds[slot] === 'point') { const v = this.pointVec(slot, d.x, d.y, this.mouseDist / this.worldScale); this.push(slot, v.x, v.y); }
         else if (slot === 's2' && this.spitMode) { const v = this.spitVec(d.x, d.y, this.mouseDist / (320 * this.worldScale)); this.push(slot, v.x, v.y); }
         else this.push(slot, d.x, d.y);
       }

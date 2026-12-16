@@ -13,6 +13,8 @@ import { Net, resolveServerUrl } from './net.js';
 import { Controls } from './controls.js';
 import { Renderer, COLORS } from './render.js';
 import { audio } from './audio.js';
+import { onEvent2, SFX2 } from './fx2.js';
+Object.assign(audio, SFX2);
 import { buyItem, sellItem } from './shared/engine/lane.js';
 import { ITEMS, ITEM_BY_ID, RECOMMENDED, MAX_ITEMS, priceFor, fmtStat } from './shared/config/items.js';
 import { ECONOMY } from './shared/config/economy.js';
@@ -281,6 +283,7 @@ function sfxFor(e, v, s) {
     case 'cast': {
       const cu = v.u.find(x => x.id === e.u);
       if (cu && cu.h === 'shengshe') { if (e.slot === 's1') audio.sfx('aegis', 0, mineId(e.u)); else if (e.slot === 's3') audio.sfx('beamCharge', 0, mineId(e.u)); break; }
+      if (cu && (cu.h === 'yesuo' || cu.h === 'panyue')) break;
       if (cu && cu.h === 'tuntian') { if (e.slot === 's1') audio.sfx('ttCharge', 0, mineId(e.u)); else if (e.slot === 's3') audio.sfx('flame', 0, mineId(e.u)); break; }
       if (e.slot === 's2') audio.sfx('stance', 0, mineId(e.u)); else if (e.slot === 's3') audio.sfx('charge', 0, mineId(e.u)); break;
     }
@@ -335,6 +338,7 @@ function handleEvents(v, evs) {
   const teamCol = u => (u && u.tm === s.myTeam ? COLORS.ally : COLORS.enemy);
   for (const e of evs) {
     sfxFor(e, v, s);
+    onEvent2(rnd, e, v, s, audio);
     switch (e.e) {
       case 'dmg': {
         const jitter = (Math.random() - 0.5) * 24;
@@ -700,7 +704,7 @@ function frame(now) {
       const myHero = HEROES[(meU && meU.h) || (v.pl[s.mySlot] && v.pl[s.mySlot].h)] || HEROES[DEFAULT_HERO];
       if ((mySp !== ctl.spellId || !ctl.hero || myHero.id !== ctl.hero.id) && !ctl.aim && !ctl.mouseCharge && !ctl.keyCharge) ctl.setLoadout(myHero, mySp);
       ctl.setCooldowns(meU, myHero);
-      if (meU) { ctl.setSpitMode(!!meU.dt); ctl.setResource(meU.rs || 0); }
+      if (meU) { ctl.setSpitMode(!!meU.dt); ctl.setResource(meU.rs || 0); ctl.setHero2(meU); }
       ctl.worldScale = rnd.cam.s;
       audio.setBgm(v.ph === 'round' ? (!s.lane && v.rt >= 55 ? 'tension' : 'battle') : 'calm');
       updateHUD(v);

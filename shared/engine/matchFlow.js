@@ -67,6 +67,7 @@ export function createUnit(w, p, spawn) {
     dead: false, stats: { dmg: 0 },
     resist: h.stats.resist || 0, aegis: null, holyHits: {},
     resource: h.refine ? h.refine.start : 0, devouredById: 0, devouredTargetId: 0, devourT: 0, digestT: 0, spitFlight: null, latch: null,
+    charges: h.skills[0].charges || 0, chargeT: 0, lockT: 0, dart: null, afterUntil: -1, lastHeroDmgAt: w.time, stoneIcd: -99,
   };
   recompute(w, u);
   if (hasAug(u, 'barrier')) addShield(w, u, AUGMENT_BY_ID.barrier.shield, AUGMENT_BY_ID.barrier.shieldDur, 'barrier');
@@ -76,7 +77,7 @@ export function createUnit(w, p, spawn) {
 export function startRound(w) {
   const m = w.match;
   m.round++;
-  w.units = []; w.projectiles = []; w.pending = [];
+  w.units = []; w.projectiles = []; w.pending = []; w.zones = [];
   const perTeam = {};
   for (const p of w.players) {
     const idx = perTeam[p.teamId] = (perTeam[p.teamId] ?? -1) + 1;
@@ -180,7 +181,8 @@ export function endRound(w, team, reason) {
     if (m.wins[team] >= (m.need || RULES.roundsToWin)) { m.winner = team; m.endReason = reason; }
   }
   m.phase = 'roundEnd'; m.phaseT = RULES.roundEndTime;
-  for (const u of w.units) { u.cast = null; u.dash = null; cleanupUnit(w, u); }
+  for (const u of w.units) { u.cast = null; u.dash = null; u.dart = null; cleanupUnit(w, u); }
+  w.zones = [];
   emit(w, { e: 'roundEnd', win: team, r: reason, wins: m.wins.slice() });
 }
 

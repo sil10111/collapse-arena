@@ -10,6 +10,7 @@ import { holyStacksOn } from './shengshe.js';
 import { initMatch, updatePhase, updateRound } from './matchFlow.js';
 import { laneThink, updateLane, MINION_CODE } from './lane.js';
 import { xpToNext } from '../config/levels.js';
+import { updateZones, zoneSnap, markStacks } from './heroes2.js';
 
 export { DT, TICK_RATE };
 
@@ -17,7 +18,7 @@ export function createWorld(opts = {}) {
   const seed = (opts.seed ?? 1) >>> 0;
   const w = {
     map: MAPS[opts.mapId || (opts.mode === '3v3' ? 'twinLanes' : DEFAULT_MAP)], seed, rng: mulberry32(seed), tick: 0, time: 0,
-    units: [], projectiles: [], events: [], pending: [], nextId: 1, players: [], inputs: [],
+    units: [], projectiles: [], zones: [], events: [], pending: [], nextId: 1, players: [], inputs: [],
     debug: { infiniteCd: false }, match: null,
     fx: { dealDamage, dashSweep, onDashEnd, onWallSlam },
   };
@@ -55,6 +56,7 @@ export function tick(w) {
     arbiter(w);                                         // 4
     updateTuntian(w);                                   // 4b 吞噬/吐出位置
     updateProjectiles(w);                               // 5
+    updateZones(w);                                     // 5b 粘影池 / 暗渊 / 裂地
     processPending(w);
     if (lane) updateLane(w); else updateRound(w);       // 6
   } else {
@@ -89,13 +91,16 @@ export function snapshot(w) {
       lt: u.latch ? [u.latch.tid, r2(Math.max(0, u.latch.dur - u.latch.t))] : null,
       hp: Math.round(u.hp), mhp: Math.round(u.maxHp), sh: Math.round(shieldTotal(u)),
       st: u.statuses.map(s => [s.type, r2(s.remaining), r2(s.dur)]),
-      c: u.cast ? { s: u.cast.slot, k: u.cast.kind, p: u.cast.phase, t: r2(u.cast.t), ax: r2(u.cast.ax), ay: r2(u.cast.ay), wd: u.cast.wide ? 1 : 0 } : null,
+      c: u.cast ? { s: u.cast.slot, k: u.cast.kind, p: u.cast.phase, t: r2(u.cast.t), ax: r2(u.cast.ax), ay: r2(u.cast.ay), wd: u.cast.wide ? 1 : 0, ...(u.cast.dist ? { d: Math.round(u.cast.dist) } : null) } : null,
       cd: { basic: r2(u.cds.basic), s1: r2(u.cds.s1), s2: r2(u.cds.s2), s3: r2(u.cds.s3), sp: r2(u.cds.sp) },
       cm: { basic: r2(u.cdMax.basic), s1: r2(u.cdMax.s1), s2: r2(u.cdMax.s2), s3: r2(u.cdMax.s3), sp: r2(u.cdMax.sp) },
+      ...(u.heroId === 'yesuo' ? { ch: u.charges, dk: u.dart ? [u.dart.tid, Math.round(u.dart.x), Math.round(u.dart.y), r2(Math.max(0, u.dart.until - w.time))] : null, ai: w.time <= (u.afterUntil ?? -1) ? 1 : 0 } : null),
+      mk: markStacks(u), ss: u.shields.some(s => s.src === 'stoneBody') ? 1 : 0,
       ws: u.windStacks, cb: u.combo.idx, dead: u.dead, mv: u.dash ? u.dash.kind : (u.forced ? 'forced' : null),
       ms: Math.round(u.flags.moveSpeed || 0), cmv: u.flags.canMove ? 1 : 0, r: u.radius,
       ...(u.respawnAt !== undefined && u.dead ? { rp: r1(Math.max(0, u.respawnAt - w.time)) } : null), ...(m.mode === '3v3' && w.players[u.playerSlot] ? { lv: w.players[u.playerSlot].lv } : null), ...(u.recall ? { rc: r2(Math.min(1, (w.time - u.recall.t0) / 4)) } : null),
     })),
+    z: zoneSnap(w),
     pr: w.projectiles.map(p => ({ id: p.id, k: p.kind, o: p.owner, x: r1(p.x), y: r1(p.y), dx: r2(p.dirX), dy: r2(p.dirY), w: p.width, tm: p.team, tr: r1(p.travel), rg: p.range })),
   };
 }
