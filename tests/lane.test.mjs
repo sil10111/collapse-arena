@@ -9,6 +9,8 @@ import { applyStatus } from '../shared/engine/statusSystem.js';
 import { ECONOMY } from '../shared/config/economy.js';
 import { ITEMS, ITEM_BY_ID, priceFor } from '../shared/config/items.js';
 import { LANE } from '../shared/config/lane.js';
+import { LEVELS, xpToNext, xpForLevel } from '../shared/config/levels.js';
+import { giveXp } from '../shared/engine/lane.js';
 
 const H = ['duanfeng', 'tuntian', 'shengshe'];
 function lane({ seed = 1 } = {}) {
@@ -221,4 +223,64 @@ test('3v3 AI 模拟 6 分钟：无 NaN、无卡住、单帧耗时可接受', () 
     assert.ok(w.players.some(p => p.items.length > 0), 'AI buys items');
     assert.ok(w.match.kills[0] + w.match.kills[1] > 0 || true);
   }
+});
+
+test('等级：阈值、经验来源（小兵/击杀/助攻/防御塔/被动）、上限 15', () => {
+  assert.equal(xpToNext(1), LEVELS.xpBase); assert.equal(xpToNext(2), LEVELS.xpBase + LEVELS.xpStep); assert.equal(xpToNext(15), Infinity);
+  assert.equal(xpForLevel(3), xpToNext(1) + xpToNext(2));
+  const w = lane();
+  w.match.nextWave = 1e9;
+  const [a, b] = w.units.filter(u => !u.npc && u.teamId === 0);
+  const foe = w.units.find(u => !u.npc && u.teamId === 1);
+  const pa = w.players[a.playerSlot], pb = w.players[b.playerSlot], pf = w.players[foe.playerSlot];
+  assert.equal(pa.lv, 1); assert.ok(snapshot(w).pl[0].lv === 1 && snapshot(w).u[0].lv === 1);
+  w.match.nextWave = w.match.roundTime; run(w, 1); w.match.nextWave = 1e9;
+  const em = minions(w).find(x => x.teamId === 1 && x.mt === 'melee');
+  a.x = em.x - 100; a.y = em.y; b.x = em.x - 300; b.y = em.y; foe.x = fountainOf(1).x; foe.y = 0;
+  const xa = pa.xp, xb = pb.xp, xf = pf.xp;
+  dealDamage(w, a, em, 99999, 'true', {});
+  assert.ok(Math.abs(pa.xp - xa - LEVELS.minionXp.melee) < 1e-6); assert.ok(Math.abs(pb.xp - xb - LEVELS.minionXp.melee) < 1e-6);
+  assert.equal(pf.xp, xf, 'far enemy gets no minion xp');
+  const x1 = pa.xp; run(w, 30); assert.ok(Math.abs(pa.xp - x1 - LEVELS.passivePerSec) < 0.01);
+  foe.x = a.x + 80; foe.y = a.y;
+  dealDamage(w, b, foe, 10, 'phys', {});
+  const ka = pa.xp, kb = pb.xp;
+  dealDamage(w, a, foe, 99999, 'true', {});
+  assert.ok(Math.abs(pa.xp - ka - (LEVELS.heroKill + LEVELS.heroKillPerLevel * pf.lv)) < 1e-6);
+  assert.ok(Math.abs(pb.xp - kb - LEVELS.assist) < 1e-6);
+  const tot = p => xpForLevel(p.lv) + p.xp;
+  const tw = towers(w, 1).find(t => t.tier === 1), tx = w.players.filter(p => p.teamId === 0).map(tot);
+  dealDamage(w, a, tw, 99999, 'true', {});
+  w.players.filter(p => p.teamId === 0).forEach((p, i) => assert.ok(tot(p) - tx[i] >= LEVELS.tower - 1e-6));
+  // 升级与上限
+  const ev0 = drainEvents(w).length;
+  const lv0 = pa.lv;
+  giveXp(w, pa, xpToNext(pa.lv) - pa.xp + 1);
+  assert.equal(pa.lv, lv0 + 1); assert.ok(drainEvents(w).some(e => e.e === 'levelUp' && e.lv === lv0 + 1));
+  giveXp(w, pa, 1e9); assert.equal(pa.lv, LEVELS.max); assert.equal(pa.xp, 0);
+  giveXp(w, pa, 500); assert.equal(pa.lv, LEVELS.max); assert.equal(snapshot(w).pl[pa.slot].xn, 0);
+});
+
+test('等级成长与装备叠加：最大生命、伤害、护甲/法抗、移速；升级只补增加的生命', () => {
+  const w = lane();
+  const u = heroUnitOf(w, 0), p = w.players[0];
+  p.gold = 5000; assert.ok(buyItem(w, 0, 'rubyCrystal')); assert.ok(buyItem(w, 0, 'longSword'));
+  const base = u.baseMaxHp, G = LEVELS.growth;
+  assert.equal(u.maxHp, base + 180);
+  u.hp = u.maxHp - 300;
+  const ms1 = u.flags.moveSpeed;
+  giveXp(w, p, xpForLevel(6));
+  assert.equal(p.lv, 6);
+  const n = 5;
+  assert.equal(u.maxHp, base + 180 + Math.round(base * G.hpPct * n));
+  assert.ok(Math.abs((u.maxHp - u.hp) - 300) < 1e-6, 'missing HP unchanged (heal only the gain)');
+  assert.ok(Math.abs(u.istat.ad - (0.10 + G.dmg * n)) < 1e-9);
+  assert.ok(Math.abs(u.istat.armor - G.armor * n) < 1e-9 && Math.abs(u.istat.mr - G.mr * n) < 1e-9);
+  assert.ok(u.flags.moveSpeed > ms1);
+  // 卖掉装备后等级加成仍在
+  assert.ok(sellItem(w, 0, 0));
+  assert.equal(u.maxHp, base + Math.round(base * G.hpPct * n));
+  // 满级：护甲上限 0.5
+  p.gold = 20000; for (let i = 0; i < 4; i++) buyItem(w, 0, i % 2 ? 'clothArmor' : 'guardianPlate');
+  giveXp(w, p, 1e9); assert.ok(u.istat.armor <= 0.5 + 1e-9);
 });

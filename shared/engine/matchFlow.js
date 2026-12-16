@@ -30,7 +30,7 @@ export function initMatch(w, opts = {}) {
     slot: i, teamId: d.teamId ?? (i % 2), name: d.name || ('玩家' + (i + 1)), isAI: !!d.isAI,
     heroId: d.heroId || DEFAULT_HERO, passiveId: d.passiveId || null, spellId: SPELLS[d.spellId] ? d.spellId : DEFAULT_SPELL, ready: false,
     augments: [], offer: [], rerolls: 0, picked: false, lastSeq: 0,
-    gold: opts.mode === '3v3' ? ECONOMY.startGold : 0, items: [], k: 0, d: 0, a: 0,
+    gold: opts.mode === '3v3' ? ECONOMY.startGold : 0, items: [], lv: 1, xp: 0, k: 0, d: 0, a: 0,
   }));
   w.inputs = w.players.map(() => null);
   w.match = {

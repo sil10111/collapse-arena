@@ -45,6 +45,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #lane-hud.hidden, #shop.hidden { display: none; }
 .gold-box { display: flex; align-items: center; gap: 5px; background: rgba(2,6,23,.6); border: 1px solid rgba(251,191,36,.45); border-radius: 999px; padding: 3px 10px 3px 6px; font-size: 14px; color: var(--gold); font-variant-numeric: tabular-nums; }
 .coin { width: 13px; height: 13px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fde68a, #f59e0b 60%, #b45309); box-shadow: 0 0 6px rgba(251,191,36,.6); }
+.xp-box { display: flex; align-items: center; gap: 5px; background: rgba(2,6,23,.6); border: 1px solid rgba(167,139,250,.45); border-radius: 999px; padding: 2px 8px; font-size: 11px; color: #c4b5fd; }
+.xp-box b { font-variant-numeric: tabular-nums; min-width: 30px; }
+.xp-bar { width: 44px; height: 4px; border-radius: 2px; background: rgba(148,163,184,.25); overflow: hidden; }
+.xp-bar i { display: block; height: 100%; width: 0; background: #a78bfa; transition: width .2s; }
+.xp-box.max .xp-bar i { background: var(--gold); }
 .lane-btn { pointer-events: auto; min-width: 58px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line); background: rgba(2,6,23,.62); color: var(--text); font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 4px; }
 .lane-btn small { font-size: 9px; color: var(--muted); font-weight: 400; }
 .lane-btn.ready { border-color: rgba(251,191,36,.75); color: var(--gold); box-shadow: 0 0 10px rgba(251,191,36,.25); }

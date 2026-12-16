@@ -4,6 +4,7 @@ import { recompute } from './statusSystem.js';
 import { LANE } from '../config/lane.js';
 import { ECONOMY } from '../config/economy.js';
 import { ITEM_BY_ID, MAX_ITEMS, itemStats, priceFor } from '../config/items.js';
+import { LEVELS, xpToNext } from '../config/levels.js';
 
 export const MINION_CODE = { melee: 0, ranged: 1, siege: 2, tower: 3, crystal: 4 };
 const side = t => (t === 0 ? 1 : -1);                     // 队伍 1：x 镜像
@@ -196,7 +197,7 @@ export function updateLane(w) {
   m.roundTime = m.roundTicks * DT;
   m.phaseT = Math.max(0, ECONOMY.timeLimit - m.roundTime);
   if (m.roundTime >= m.nextWave - 1e-9) { spawnWave(w); m.nextWave += LANE.waveInterval; }
-  for (const p of w.players) p.gold += ECONOMY.passivePerSec * DT;
+  for (const p of w.players) { p.gold += ECONOMY.passivePerSec * DT; giveXp(w, p, LEVELS.passivePerSec * DT); }
   let anyDead = false;
   for (const u of w.units) {
     if (u.npc) { if (u.dead) anyDead = true; continue; }
@@ -244,6 +245,20 @@ function respawn(w, u) {
   emit(w, { e: 'respawn', u: u.id });
 }
 
+/** 经验与升级（服务器权威；升级时重算派生属性） */
+export function giveXp(w, p, a) {
+  if (!p || !(a > 0) || p.lv >= LEVELS.max) return;
+  p.xp += a;
+  let up = false;
+  while (p.lv < LEVELS.max && p.xp >= xpToNext(p.lv)) { p.xp -= xpToNext(p.lv); p.lv++; up = true; }
+  if (p.lv >= LEVELS.max) p.xp = 0;
+  if (up) {
+    applyItems(w, p);
+    const u = heroUnitOf(w, p.slot);
+    emit(w, { e: 'levelUp', s: p.slot, u: u ? u.id : 0, lv: p.lv });
+  }
+}
+
 function give(w, p, a, x, y, why) {
   if (!p || a <= 0) return;
   p.gold += a; p.earned = (p.earned || 0) + a;
@@ -258,11 +273,13 @@ function onKill(w, t, src) {
     const reward = E.lastHit[t.mt] || 15;
     if (killer && src.teamId !== t.teamId) give(w, killer, reward, t.x, t.y, 'cs');
     for (const h of w.units) {
-      if (h.npc || h.dead || h.teamId === t.teamId || h === src) continue;
+      if (h.npc || h.dead || h.teamId === t.teamId) continue;
+      if (d2(h, t) <= LEVELS.minionRadius) giveXp(w, w.players[h.playerSlot], LEVELS.minionXp[t.mt] || 25);
+      if (h === src) continue;
       if (d2(h, t) <= E.shareRadius) give(w, w.players[h.playerSlot], reward * E.shareRatio, t.x, t.y, 'share');
     }
   } else if (t.structure) {
-    for (const h of w.units) if (!h.npc && h.teamId !== t.teamId) give(w, w.players[h.playerSlot], E.towerTeam, h.x, h.y, 'tower');
+    for (const h of w.units) if (!h.npc && h.teamId !== t.teamId) { give(w, w.players[h.playerSlot], E.towerTeam, h.x, h.y, 'tower'); giveXp(w, w.players[h.playerSlot], LEVELS.tower); }
     emit(w, { e: 'structDown', k: t.kind, tm: t.teamId, x: Math.round(t.x), y: Math.round(t.y) });
     if (t.kind === 'crystal') { endLane(w, 1 - t.teamId, 'crystal'); return; }
     updateProtection(w);
@@ -273,9 +290,9 @@ function onKill(w, t, src) {
     if (!killer && recent.length) killer = recent.sort((a, b) => t.hitBy[b.id] - t.hitBy[a.id])[0];
     m.kills[1 - t.teamId]++;
     if (vp) vp.d = (vp.d || 0) + 1;
-    if (killer) { const kp = heroP(killer); kp.k = (kp.k || 0) + 1; give(w, kp, E.heroKill, t.x, t.y, 'kill'); }
+    if (killer) { const kp = heroP(killer); kp.k = (kp.k || 0) + 1; give(w, kp, E.heroKill, t.x, t.y, 'kill'); giveXp(w, kp, LEVELS.heroKill + LEVELS.heroKillPerLevel * (vp ? vp.lv : 1)); }
     const assists = recent.filter(h => h !== killer);
-    for (const h of assists) { const ap = heroP(h); ap.a = (ap.a || 0) + 1; give(w, ap, E.assistPool / assists.length, t.x, t.y, 'assist'); }
+    for (const h of assists) { const ap = heroP(h); ap.a = (ap.a || 0) + 1; give(w, ap, E.assistPool / assists.length, t.x, t.y, 'assist'); giveXp(w, ap, LEVELS.assist); }
     t.respawnAt = w.time + respawnTime(w);
     t.recall = null; t.hitBy = {};
     emit(w, { e: 'kill', u: t.id, s: killer ? killer.id : 0, tm: t.teamId, rt: Math.round(respawnTime(w)) });
@@ -305,7 +322,11 @@ export function canShop(w, slot) {
 export function applyItems(w, p) {
   const u = heroUnitOf(w, p.slot);
   if (!u) return;
-  u.istat = itemStats(p.items);
+  const s = itemStats(p.items), n = Math.max(0, (p.lv || 1) - 1), G = LEVELS.growth;
+  s.ad += G.dmg * n; s.ap += G.dmg * n; s.ms += G.ms * n;                     // 等级成长与装备叠加
+  s.armor = Math.min(0.5, s.armor + G.armor * n); s.mr = Math.min(0.5, s.mr + G.mr * n);
+  s.hp += Math.round(u.baseMaxHp * G.hpPct * n);
+  u.istat = s;
   const old = u.maxHp;
   u.maxHp = u.baseMaxHp + u.istat.hp;
   if (!u.dead) u.hp = Math.max(1, Math.min(u.maxHp, u.hp + Math.max(0, u.maxHp - old)));

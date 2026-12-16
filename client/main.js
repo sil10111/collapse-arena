@@ -463,6 +463,13 @@ function handleEvents(v, evs) {
       case 'structDown': toast((e.tm === s.myTeam ? '我方' : '敌方') + (e.k === 'crystal' ? '水晶' : '防御塔') + '被摧毁'); break;
       case 'recall': { const u = pos(e.u); if (u) rnd.addFx({ type: 'ring', x: u.x, y: u.y, r0: 60, r1: 20, col: '#93c5fd', lw: 2, dur: 600 }); break; }
       case 'recallDone': rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 10, r1: 90, col: '#93c5fd', lw: 4, dur: 420 }); break;
+      case 'levelUp': {
+        const u = pos(e.u); if (!u) break;
+        rnd.addFx({ type: 'ring', x: u.x, y: u.y, r0: 20, r1: 95, col: '#a78bfa', lw: 4, dur: 520 });
+        rnd.addFx({ type: 'flash', x: u.x, y: u.y, r: 60, col: '#c4b5fd', dur: 260 });
+        if (e.s === s.mySlot) { rnd.addNum({ x: u.x, y: u.y, text: '升级 Lv ' + e.lv, col: '#c4b5fd', size: 16, dur: 1100, dx: 0, dy: -46 }); audio.sfx('levelUp', 0, true); app.laneKey = ''; }
+        break;
+      }
       case 'buy': if (e.s === s.mySlot) { audio.sfx('coin', 0, true); app.laneKey = ''; } break;
       case 'sell': if (e.s === s.mySlot) app.laneKey = ''; break;
       case 'runePick': { const u = pos(e.u); if (u) rnd.addFx({ type: 'ring', x: u.x, y: u.y, r0: 10, r1: 90, col: COLORS.gold, lw: 3, dur: 420 }); toast((u && u.s === s.mySlot ? '你' : '对手') + '获得了锋芒符文'); break; }
@@ -536,10 +543,12 @@ function updateLaneHud(v) {
   const can = shopAllowed(v);
   const gold = p ? p.g || 0 : 0;
   const rp = me && me.dead && me.rp !== undefined ? Math.ceil(me.rp) : -1;
-  const key = gold + '|' + can + '|' + rp + '|' + (me && me.rc ? Math.round(me.rc * 10) : -1) + '|' + v.ph;
+  const lv = p ? p.lv || 1 : 1, xpk = p && p.xn ? Math.round(p.xp / p.xn * 50) : 50;
+  const key = lv + '|' + xpk + '|' + gold + '|' + can + '|' + rp + '|' + (me && me.rc ? Math.round(me.rc * 10) : -1) + '|' + v.ph;
   if (key !== app.laneKey) {
     app.laneKey = key;
     $('#gold').textContent = gold;
+    $('#lv').textContent = 'Lv ' + lv; $('#xp-fill').style.width = (xpk * 2) + '%'; $('#xp-box').classList.toggle('max', !(p && p.xn));
     $('#btn-shop').classList.toggle('ready', can);
     $('#btn-shop').innerHTML = can ? '商店' : '商店<small>回泉水</small>';
     const rc = me && me.rc;

@@ -695,6 +695,12 @@ export class Renderer {
     if (u.hm > 0 || (state && state.u.some(o => o.pa === 'holyChain' && o.tm !== u.tm))) this.drawHolyPips(u, p.x, y - 16, t);
     if (u.ag > 0) { ctx.font = '700 10px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(2,6,23,0.85)'; const tx = '圣盾 · 攻速/射程↑', ty = y - (u.hm > 0 ? 24 : 13); ctx.strokeText(tx, p.x, ty); ctx.fillStyle = '#bfdbfe'; ctx.fillText(tx, p.x, ty); }
     const col = this.col(u, me);
+    if (u.lv) {                         // 3v3：等级徽章（血条左侧）
+      const bx = x - 9, by = y + bh / 2;
+      ctx.beginPath(); ctx.arc(bx, by, 7.5, 0, TAU); ctx.fillStyle = 'rgba(2,6,23,0.9)'; ctx.fill();
+      ctx.strokeStyle = u.lv >= 15 ? C.gold : '#a78bfa'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = '#ede9fe'; ctx.font = '700 9px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(u.lv), bx, by + 0.5);
+    }
     const tot = Math.max(u.mhp, u.hp + u.sh);
     ctx.fillStyle = 'rgba(2,6,23,0.75)'; ctx.fillRect(x - 1, y - 1, bw + 2, bh + 2);
     ctx.fillStyle = col; ctx.fillRect(x, y, bw * u.hp / tot, bh);

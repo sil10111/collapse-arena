@@ -172,6 +172,7 @@ export class AudioEngine {
     this.tone({ f: 240, f2: 110, dur: 0.09, vol: 0.14 });
   }
   // 3v3：金币
+  s_levelUp() { this.bell(660, [1, 1.5, 2], 0.35, 0.06, 0, 'triangle'); this.bell(990, [1, 1.5], 0.3, 0.05, 0.09, 'triangle'); }
   s_coin() { this.bell(1480, [1, 1.5], 0.12, 0.035, 0, 'triangle'); }
   // S1 瞬影突刺
   s_dash() {
