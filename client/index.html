@@ -28,8 +28,10 @@
   <div class="xp-box" id="xp-box"><b id="lv">Lv 1</b><span class="xp-bar"><i id="xp-fill"></i></span></div>
   <button id="btn-shop" class="lane-btn" type="button">商店</button>
   <button id="btn-recall" class="lane-btn" type="button">回城<small>B</small></button>
+  <button id="btn-score" class="lane-btn hidden" type="button">战绩<small>Tab</small></button>
   <div id="respawn" class="respawn hidden"></div>
 </div>
+<div id="score5" class="hidden"></div>
 <div id="shop" class="hidden"></div>
 
 <div id="debug" class="debug hidden collapsed">
@@ -51,7 +53,7 @@
   <div class="lobby-inner">
     <header class="brand">
       <h1>崩塌角斗场</h1>
-      <p>COLLAPSE ARENA · 1v1 BO3/5/7 缩圈对决 · 3v3 双线经济</p>
+      <p>COLLAPSE ARENA · 1v1 BO3/5/7 缩圈对决 · 3v3 双线经济 · 5v5 星陨峡谷</p>
     </header>
     <div id="srv" class="status wait"><i class="dot"></i><span>正在连接服务器…</span></div>
     <div class="modes">
@@ -80,6 +82,14 @@
         <button class="btn primary" id="btn-3v3-ai">单人 + AI 开局</button>
         <button class="btn" id="btn-3v3-create">创建 3v3 房间</button>
         <small class="muted tip">好友用左侧「房间码」加入，房主可随时开始</small>
+      </article>
+      <article class="mode" id="m-5v5">
+        <div class="tag hot new">5v5 新</div>
+        <h2>星陨峡谷</h2>
+        <p>6400 斜向三路大地图 · 隐身草丛 · 双 BUFF 与六类野怪 · 裂谷先锋 / 风暴龙王双坑。</p>
+        <div class="seg seg2" id="rift-ai"><button data-pk="0" class="on">普通人机</button><button data-pk="1">巅峰人机</button></div>
+        <button class="btn primary" id="btn-5v5-ai">单人 + 9 AI 开局</button>
+        <button class="btn" id="btn-5v5-create">创建 5v5 房间</button>
       </article>
     </div>
     <footer>__BUILD__ · 持续更新中 · 横屏体验更佳 · 桌面：WASD 移动 / 鼠标瞄准 / J·Q·E·R 出招</footer>

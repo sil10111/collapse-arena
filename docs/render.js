@@ -5,6 +5,7 @@ import { LANE } from './shared/config/lane.js';
 import { JUNGLE } from './shared/config/jungle.js';
 import { CAMPS } from './shared/engine/jungle.js';
 import { drawZones, drawTele2, drawAim2, drawMarks2, drawHero2, drawDarts, drawDart, drawFx2 } from './fx2.js';
+import { drawRiftGround, drawRiftBrush, drawRiftStructFx, drawRiftNeutrals, drawRiftMinimap } from './rift.js';
 import { HERO3, drawZones3, drawTele3, drawAim3, drawHero3, drawProj3, drawFx3, drawAura3 } from './fx3.js';
 
 const MCODE = { 5: 'red', 6: 'wolf', 7: 'chick', 9: 'blue', 10: 'alpha', 11: 'raptorKing', 12: 'crab' };
@@ -32,7 +33,7 @@ export class Renderer {
     window.addEventListener('resize', () => this.resize());
   }
   resize() {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = Math.min(this.dprCap || 2, window.devicePixelRatio || 1);
     this.dpr = dpr;
     this.w = window.innerWidth; this.h = window.innerHeight;
     this.cv.width = Math.round(this.w * dpr); this.cv.height = Math.round(this.h * dpr);
@@ -59,7 +60,9 @@ export class Renderer {
     const { state, me, t, aim, debug } = v;
     const ctx = this.ctx;
     const myU = state.u.find(u => u.id === me.unitId);
-    const lane = state.mode === '3v3';
+    const rift = state.mode === '5v5', lane = state.mode === '3v3' || rift;
+    const cap = rift && this.w * this.h > 700000 ? 1.5 : 2;          // 5v5 大屏：限制像素密度保 60fps
+    if (cap !== (this.dprCap || 2)) { this.dprCap = cap; this.resize(); }
     this.myTeamDraw = me.team;
     this.cam.s = lane ? this.baseScale * 0.8 : this.baseScale;
     if (myU) {
@@ -68,7 +71,7 @@ export class Renderer {
       if (Math.hypot(myU.x - this.cam.x, myU.y - this.cam.y) > (lane ? 900 : 600)) { this.cam.x = myU.x; this.cam.y = myU.y; }
     }
     if (lane) {                           // 3v3：平滑跟随 + 限制在地图范围内
-      const R = MAPS.twinLanes.rect, vw = this.w / 2 / this.cam.s, vh = this.h / 2 / this.cam.s;
+      const R = (rift ? MAPS.rift : MAPS.twinLanes).rect, vw = this.w / 2 / this.cam.s, vh = this.h / 2 / this.cam.s;
       this.cam.x = vw >= R.hw + 60 ? 0 : Math.max(-R.hw - 60 + vw, Math.min(R.hw + 60 - vw, this.cam.x));
       this.cam.y = vh >= R.hh + 60 ? 0 : Math.max(-R.hh - 60 + vh, Math.min(R.hh + 60 - vh, this.cam.y));
     }
@@ -78,7 +81,8 @@ export class Renderer {
       ctx.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake);
       this.shake *= 0.82;
     } else this.shake = 0;
-    if (lane) { this.drawLane(state, t); this.drawStructures(state, me, t); } else this.drawArena(state, t, false);
+    if (rift) { drawRiftGround(this, state, t); this.drawStructures(state, me, t); drawRiftStructFx(this, state, me, t); }
+    else if (lane) { this.drawLane(state, t); this.drawStructures(state, me, t); } else this.drawArena(state, t, false);
     drawZones(this, state, me, t);
     drawZones3(this, state, me, t);
     for (const u of state.u) if (!u.dead) { this.drawTelegraph(u, me, t); this.drawAura(u, me, t); }
@@ -87,15 +91,16 @@ export class Renderer {
     for (const p of state.pr) this.drawProjectile(p, me, state, t);
     drawDarts(this, state, me, t);
     this.drawTrails(state, t);
-    const sorted = state.u.filter(u => !u.dv && !(lane && u.dead)).sort((a, b) => a.y - b.y);
-    if (lane) { this.drawMinions(state, me, t); this.drawNeutrals(state, me, t); }
-    for (const u of sorted) this.drawUnit(u, me, t, state);
+    const sorted = state.u.filter(u => !u.dv && !(lane && u.dead) && !(u.hd && u.tm !== me.team)).sort((a, b) => a.y - b.y);   // 草丛中的敌人不可见
+    if (lane) { this.drawMinions(state, me, t); if (rift) drawRiftNeutrals(this, state, me, t); else this.drawNeutrals(state, me, t); }
+    for (const u of sorted) { if (u.hd) ctx.globalAlpha = 0.5; this.drawUnit(u, me, t, state); ctx.globalAlpha = 1; }   // 草中友方半透明
+    if (rift) drawRiftBrush(this, state, me, t);
     this.drawFx(t);
     drawFx2(this, t);
     drawFx3(this, t);
     for (const u of sorted) if (!u.dead) { this.drawOverhead(u, me, t, state); if (u.rc) this.drawRecall(u, t); }
     this.drawNums(t);
-    if (lane) this.drawMinimap(state, me, t);
+    if (rift) drawRiftMinimap(this, state, me, t); else if (lane) this.drawMinimap(state, me, t);
     if (debug) this.drawDebug(state);
     if (myU) { const s = this.ws(myU.x, myU.y); this.heroScreen = s; }
   }
@@ -907,7 +912,7 @@ export class Renderer {
         ctx.beginPath(); ctx.arc(p.x, p.y, f.r * s * 0.7, Math.max(a0, head - sweep * 0.5), head);
         ctx.strokeStyle = hexA('#f8fafc', (1 - k) * 0.6); ctx.lineWidth = 2; ctx.stroke();
       } else if (f.type === 'ring') {
-        ctx.beginPath(); ctx.arc(p.x, p.y, (f.r0 + (f.r1 - f.r0) * easeOut(k)) * s, 0, TAU);
+        ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(0, (f.r0 + (f.r1 - f.r0) * easeOut(Math.max(0, k))) * s), 0, TAU);
         ctx.strokeStyle = hexA(f.col, 1 - k); ctx.lineWidth = (f.lw || 3) * (1 - k * 0.6); ctx.stroke();
       } else if (f.type === 'spark') {
         ctx.strokeStyle = hexA(f.col, 1 - k); ctx.lineWidth = 2;

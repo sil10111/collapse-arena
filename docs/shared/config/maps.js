@@ -1,3 +1,4 @@
+import { RIFT, RIFT_WALLS, RIFT_ROCKS, RIFT_BRUSH } from './rift.js';
 // 地图配置：所有数值都可在此调整
 // 坐标系：场地中心 (0,0)，x 向右、y 向下，单位为像素（px）
 
@@ -77,4 +78,24 @@ MAPS.twinLanes = {
   zoneTickInterval: 0.5,
   rune: { name: '锋芒符文', spawnAt: 1e9, x: 0, y: 0, pickupRadius: 40, duration: 8, dmgBonus: 0.15, speedBonus: 0.12 },
 };
+
+// 5v5「星陨峡谷」6400×6400：碰撞层 = 沿崖壁折线排布的圆形碰撞体 + 岩石圆；渲染层另用 walls / rocks 多边形精绘
+const chain = (pts, r) => { const out = []; for (let i = 0; i < pts.length - 1; i++) { const a = pts[i], b = pts[i + 1], n = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.y - a.y) / (r * 0.9))); for (let k = (i ? 1 : 0); k <= n; k++) out.push({ x: Math.round(a.x + (b.x - a.x) * k / n), y: Math.round(a.y + (b.y - a.y) * k / n), r }); } return out; };
+MAPS.rift = {
+  id: 'rift', name: '星陨峡谷',
+  rect: { hw: RIFT.hw, hh: RIFT.hh }, radius: 4600, center: { x: 0, y: 0 },
+  spawns: [RIFT.fountain, { x: RIFT.fountain.y, y: RIFT.fountain.x }], spawnSpacing: 70,
+  walls: RIFT_WALLS, rocks: RIFT_ROCKS, brush: RIFT_BRUSH, rift: RIFT,
+  pillars: [...RIFT_WALLS.flatMap(wl => chain(wl.pts, wl.r)), ...RIFT_ROCKS.map(r => ({ x: r.x, y: r.y, r: r.r }))],
+  wallSlamMinSpeed: 350,
+  shrink: [{ from: 0, to: 1e9, r0: 4600, r1: 4600, dps: 0 }],
+  zoneTickInterval: 0.5,
+  rune: { name: '锋芒符文', spawnAt: 1e9, x: 0, y: 0, pickupRadius: 40, duration: 8, dmgBonus: 0.15, speedBonus: 0.12 },
+};
+/** 点所在草丛序号（椭圆），不在草丛返回 -1 */
+export function brushAt(map, x, y) {
+  const B = map.brush; if (!B) return -1;
+  for (let i = 0; i < B.length; i++) { const b = B[i], a = -b.a * Math.PI / 180, dx = x - b.x, dy = y - b.y, u = dx * Math.cos(a) - dy * Math.sin(a), v = dx * Math.sin(a) + dy * Math.cos(a); if ((u / b.rx) ** 2 + (v / b.ry) ** 2 <= 1) return i; }
+  return -1;
+}
 export const DEFAULT_MAP = 'shatterRing';

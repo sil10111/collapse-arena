@@ -1,4 +1,5 @@
 // 世界与 30Hz 确定性权威帧（7 阶段）
+import { isLaneMode } from './mode.js';
 import { MAPS, DEFAULT_MAP } from '../config/maps.js';
 import { DT, TICK_RATE, mulberry32, emit } from './core.js';
 import { updateStatuses, recompute, shieldTotal } from './statusSystem.js';
@@ -19,7 +20,7 @@ export { DT, TICK_RATE };
 export function createWorld(opts = {}) {
   const seed = (opts.seed ?? 1) >>> 0;
   const w = {
-    map: MAPS[opts.mapId || (opts.mode === '3v3' ? 'twinLanes' : DEFAULT_MAP)], seed, rng: mulberry32(seed), tick: 0, time: 0,
+    map: MAPS[opts.mapId || (opts.mode === '5v5' ? 'rift' : opts.mode === '3v3' ? 'twinLanes' : DEFAULT_MAP)], seed, rng: mulberry32(seed), tick: 0, time: 0,
     units: [], projectiles: [], zones: [], events: [], pending: [], nextId: 1, players: [], inputs: [],
     debug: { infiniteCd: false }, match: null,
     fx: { dealDamage, dashSweep, onDashEnd, onWallSlam },
@@ -53,7 +54,7 @@ export function tick(w) {
       recompute(w, u);
     }
     updateCasts(w);                                     // 3
-    const lane = m.mode === '3v3';
+    const lane = isLaneMode(m.mode);
     if (lane) laneThink(w);                             // 3b 小兵 / 建筑决策
     arbiter(w);                                         // 4
     updateTuntian(w);                                   // 4b 吞噬/吐出位置
@@ -79,8 +80,8 @@ export function snapshot(w) {
     win: m.winner, lw: m.lastWinner, er: m.endReason, zr: Math.round(m.zoneR), mode: m.mode, bo: m.bo,
     rune: m.rune.state === 'active' ? { x: m.rune.x, y: m.rune.y } : null, rs: m.rune.state,
     pl: w.players.map(p => ({ s: p.slot, tm: p.teamId, n: p.name, h: p.heroId, pa: p.passiveId, sp: p.spellId, rd: p.ready, au: p.augments.slice(), of: p.offer.slice(), rr: p.rerolls, pk: p.picked, ai: p.isAI,
-      ...(m.mode === '3v3' ? { g: Math.floor(p.gold), it: p.items.slice(), k: p.k, d: p.d, a: p.a, lv: p.lv, xp: Math.floor(p.xp), xn: Number.isFinite(xpToNext(p.lv)) ? xpToNext(p.lv) : 0 } : null) })),
-    ...(m.mode === '3v3' ? {
+      ...(isLaneMode(m.mode) ? { g: Math.floor(p.gold), it: p.items.slice(), k: p.k, d: p.d, a: p.a, lv: p.lv, xp: Math.floor(p.xp), xn: Number.isFinite(xpToNext(p.lv)) ? xpToNext(p.lv) : 0 } : null) })),
+    ...(isLaneMode(m.mode) ? {
       kills: m.kills ? m.kills.slice() : [0, 0], gt: r1(m.roundTime), jg: jungleSnap(w),
       // 小兵 / 建筑：[id, 类型, 队伍, x, y, hp, maxHp, 目标id, 攻击进度(-1 空闲), 无敌]
       n: w.units.filter(u => u.npc && !u.dead).map(u => [u.id, MINION_CODE[u.mt || u.kind], u.teamId, Math.round(u.x), Math.round(u.y), Math.round(u.hp), Math.round(u.maxHp), u.tg || 0, u.atkT >= 0 ? r2(Math.min(1, u.atkT / u.cfg.windup)) : -1, u.invuln ? 1 : 0]),
@@ -98,10 +99,10 @@ export function snapshot(w) {
       cm: { basic: r2(u.cdMax.basic), s1: r2(u.cdMax.s1), s2: r2(u.cdMax.s2), s3: r2(u.cdMax.s3), sp: r2(u.cdMax.sp) },
       ...(u.heroId === 'yesuo' ? { ch: u.charges, dk: u.dart ? [u.dart.tid, Math.round(u.dart.x), Math.round(u.dart.y), r2(Math.max(0, u.dart.until - w.time))] : null, ai: w.time <= (u.afterUntil ?? -1) ? 1 : 0 } : null),
       ...snap3(w, u),
-      mk: markStacks(u), ss: u.shields.some(s => s.src === 'stoneBody') ? 1 : 0,
+      ...(u.hid ? { hd: 1 } : null), mk: markStacks(u), ss: u.shields.some(s => s.src === 'stoneBody') ? 1 : 0,
       ws: u.windStacks, cb: u.combo.idx, dead: u.dead, mv: u.dash ? u.dash.kind : (u.forced ? 'forced' : null),
       ms: Math.round(u.flags.moveSpeed || 0), cmv: u.flags.canMove ? 1 : 0, r: u.radius,
-      ...(u.respawnAt !== undefined && u.dead ? { rp: r1(Math.max(0, u.respawnAt - w.time)) } : null), ...(m.mode === '3v3' && w.players[u.playerSlot] ? { lv: w.players[u.playerSlot].lv } : null), ...(u.recall ? { rc: r2(Math.min(1, (w.time - u.recall.t0) / 4)) } : null),
+      ...(u.respawnAt !== undefined && u.dead ? { rp: r1(Math.max(0, u.respawnAt - w.time)) } : null), ...(isLaneMode(m.mode) && w.players[u.playerSlot] ? { lv: w.players[u.playerSlot].lv } : null), ...(u.recall ? { rc: r2(Math.min(1, (w.time - u.recall.t0) / 4)) } : null),
     })),
     z: zoneSnap(w),
     pr: w.projectiles.map(p => ({ id: p.id, k: p.kind, o: p.owner, x: r1(p.x), y: r1(p.y), dx: r2(p.dirX), dy: r2(p.dirY), w: p.width, tm: p.team, tr: r1(p.travel), rg: p.range })),

@@ -11,7 +11,7 @@ import { hasteOf3 } from './heroes3.js';
 /** 控制优先级：P5 净化/不可选中 > P4 霸体 > P3 击退/击飞 > P2 眩晕/牵引 > P1 沉默/定身/缴械 > P0 减速/易伤/持续伤害 */
 export const PRIORITY = {
   untargetable: 5, cleanseGrace: 5, unstoppable: 4, knockback: 3, knockup: 3, stun: 2, pull: 2,
-  silence: 1, root: 1, disarm: 1, slow: 0, amp: 0, dot: 0, haste: 0, frenzy: 0, weakenAura: 0, weakened: 0, sprint: 0, dmgReduce: 0, tenacity: 0, rune: 0, holyMark: 0, dartMark: 0, quakeMark: 0, dragon: 0, redBuff: 0, blueBuff: 0, preyMark: 0, starDust: 0,
+  silence: 1, root: 1, disarm: 1, slow: 0, amp: 0, dot: 0, haste: 0, frenzy: 0, weakenAura: 0, weakened: 0, sprint: 0, dmgReduce: 0, tenacity: 0, rune: 0, holyMark: 0, dartMark: 0, quakeMark: 0, dragon: 0, redBuff: 0, blueBuff: 0, herald: 0, preyMark: 0, starDust: 0,
 };
 export const NEGATIVE = new Set(['knockback', 'knockup', 'stun', 'pull', 'silence', 'root', 'disarm', 'slow', 'amp', 'dot', 'weakened', 'holyMark', 'dartMark', 'quakeMark', 'preyMark', 'starDust']);
 export const HARD_CC = new Set(['knockback', 'knockup', 'stun', 'pull']);

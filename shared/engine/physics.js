@@ -3,13 +3,29 @@ import { DT, norm } from './core.js';
 import { recompute } from './statusSystem.js';
 
 const SUBSTEP = 0.4; // 子步长 = 半径 * 0.4，保证不穿模
+const GRID = 256;      // 大地图碰撞空间网格（每格预合并 3×3 邻格，查询零分配）
+const EMPTY = [];
+/** 附近的碰撞体（小地图直接返回全部） */
+export function pillarsNear(map, x, y) {
+  if (map.pillars.length < 48) return map.pillars;
+  let g = map._pg;
+  if (!g) {
+    g = new Map();
+    for (const p of map.pillars) {
+      const cx = Math.floor(p.x / GRID), cy = Math.floor(p.y / GRID);
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const k = (cx + i) * 4096 + (cy + j); let a = g.get(k); if (!a) g.set(k, a = []); a.push(p); }
+    }
+    Object.defineProperty(map, '_pg', { value: g, enumerable: false });
+  }
+  return g.get(Math.floor(x / GRID) * 4096 + Math.floor(y / GRID)) || EMPTY;
+}
 
 /** 把圆推出石柱并限制在外墙内；返回第一个接触信息 */
 export function resolveStatic(map, u, r = u.radius) {
   let hit = null;
   for (let iter = 0; iter < 3; iter++) {
     let moved = false;
-    for (const p of map.pillars) {
+    for (const p of pillarsNear(map, u.x, u.y)) {
       const dx = u.x - p.x, dy = u.y - p.y;
       const d = Math.hypot(dx, dy);
       const min = p.r + r;
@@ -86,7 +102,7 @@ function endForced(w, u) {
 
 /** 被击退撞上防御塔 / 水晶：视同撞墙 */
 function hitStructure(w, u) {
-  if (w.match.mode !== '3v3') return null;
+  if (w.match.mode === '1v1') return null;
   for (const s of w.units) {
     if (!s.fixed || s.dead || s === u) continue;
     const dx = u.x - s.x, dy = u.y - s.y, d = Math.hypot(dx, dy), m = s.radius + u.radius;

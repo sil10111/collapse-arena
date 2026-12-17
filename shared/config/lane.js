@@ -1,6 +1,8 @@
 // 3v3「双线战场」：兵线 / 防御塔 / 水晶 / 泉水（坐标与 maps.twinLanes 一致，队伍 1 为 x 镜像）
 export const LANE = {
   hw: 2500, hh: 1200,
+  lanes: ['top', 'bot'], tiers: 2,
+  xf: (t, p) => (t === 0 ? { x: p.x, y: p.y } : { x: -p.x, y: p.y }),   // 队伍 1：x 镜像
   laneY: 880,
   fountain: { x: -2340, y: 0 },
   crystal: { x: -2080, y: 0 },

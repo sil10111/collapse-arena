@@ -19,7 +19,7 @@ const d2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const foes = (w, u) => enemiesOf(w, u).filter(e => !e.dead && !e.flags.untargetable && !e.structure);
 const allyHeroes = (w, team) => w.units.filter(o => !o.dead && !o.npc && o.teamId === team);
 const hit = (w, src, t, a, type, slot, extra) => w.fx.dealDamage(w, src, t, a, type, { kind: slot === 'basic' ? 'basic' : 'skill', slot, ...extra });
-const isBig = t => !!t && (t.kind === 'dragon' || JUNGLE.bigTypes.includes(t.mt));
+const isBig = t => !!t && (!!t.boss || JUNGLE.bigTypes.includes(t.mt) || t.mt === 'beetle' || t.mt === 'frog');
 function safeSpot(map, x, y, r) {
   if (!inBounds(map, x, y, r)) return false;
   return !resolveStatic(map, { x, y, radius: r });

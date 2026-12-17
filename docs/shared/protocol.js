@@ -1,6 +1,6 @@
 // 网络协议与对局规则常量（服务端与客户端共用）
 export const PROTOCOL_VERSION = 1;
-export const GAME_VERSION = '1.11.0';
+export const GAME_VERSION = '1.12.0';
 
 /** 对局规则（全部可调） */
 export const RULES = {
@@ -19,7 +19,7 @@ export const RULES = {
   loserRerolls: 1,       // 回合失败方免费刷新次数
 };
 
-export const MODES = { DUEL: '1v1', TEAM: '3v3' };
+export const MODES = { DUEL: '1v1', TEAM: '3v3', FULL: '5v5' };
 /** 赛制校验：非法值回退 BO3 */
 export const normBestOf = v => (RULES.bestOfOptions.includes(+v) ? +v : 3);
 

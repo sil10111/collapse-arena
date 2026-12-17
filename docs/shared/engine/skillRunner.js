@@ -10,6 +10,7 @@ import { fireArrow, stepLight, castAegis, aegisTick, aegisCheck, startLeap, fire
 import { startRecall } from './lane.js';
 import { neutralHit } from './jungle.js';
 import { JUNGLE } from '../config/jungle.js';
+import { JUNGLE5 } from '../config/rift.js';
 import { HERO2_KINDS, startHero2, updateCast2, stepDart, dartJump, ramSweep, skyLand, ramSlamExtra, tickHero2, afterimageBonus, consumeAfterimage } from './heroes2.js';
 import { HERO3_KINDS, BASIC3, PROJ3, startHero3, updateCast3, pounceSweep, pounceLand, basicBonus3, basicAfter3, basicCdMult3, dmgMult3, onKill3, fireBasic3, stepProj3, tickHero3 } from './heroes3.js';
 import { isRefineFull, refineTick, releaseBlast, cancelCharge, launchTongue, stepTongue, doSpit, flameTick, flameSteer, cleanupUnit, isSwallowed } from './tuntian.js';
@@ -338,6 +339,7 @@ function damageMultOf(w, src, t) {
   if (src.statuses.some(s => s.type === 'frenzy')) m += SPELLS.frenzy.dmg;
   if (src.statuses.some(s => s.type === 'rune')) m += w.map.rune.dmgBonus;
   if (src.statuses.some(s => s.type === 'dragon')) m += JUNGLE.dragon.reward.dmg;
+  if (t.structure && src.statuses.some(s => s.type === 'herald')) m += JUNGLE5.herald.reward.siege;   // 先锋破塔
   m += dmgMult3(src, t);                                                       // 霜牙：对野怪 / 狩猎印记
   if (hasAug(src, 'fullPower') && isRefineFull(src)) m += AUGMENT_BY_ID.fullPower.dmg;
   if (hasAug(src, 'honedEdge')) m += AUGMENT_BY_ID.honedEdge.dmg;
@@ -352,6 +354,7 @@ function damageMultOf(w, src, t) {
 /** 可选中判定 -> 伤害倍率/承伤倍率 -> 护盾吸收 -> 扣血 -> (调用方施加状态) -> 被动/强化钩子 */
 export function dealDamage(w, src, t, base, type, opt = {}) {
   if (!t || t.dead) return 0;
+  if (src && !src.npc && opt.kind !== 'dot' && opt.kind !== 'zone') src.lastAtk = w.time;   // 草丛：攻击 / 施法显形
   if (t.flags.untargetable && !opt.bypass) { if (opt.kind !== 'dot' && opt.kind !== 'zone') emit(w, { e: 'immune', u: t.id, st: 'dmg' }); return 0; }
   let amt = Number.isFinite(base) ? base : 0;
   if (src) amt *= damageMultOf(w, src, t);

@@ -1,4 +1,5 @@
 // 对局流程：准备阶段 -> 倒计时 -> 回合（缩圈/符文/判定） -> 结算 -> 强化选择 -> ... -> BO3 结束
+import { isLaneMode } from './mode.js';
 import { DT, TICK_RATE, emit } from './core.js';
 import { HEROES, DEFAULT_HERO } from '../config/heroes/index.js';
 import { SPELLS, DEFAULT_SPELL } from '../config/spells.js';
@@ -30,7 +31,7 @@ export function initMatch(w, opts = {}) {
     slot: i, teamId: d.teamId ?? (i % 2), name: d.name || ('玩家' + (i + 1)), isAI: !!d.isAI,
     heroId: d.heroId || DEFAULT_HERO, passiveId: d.passiveId || null, spellId: SPELLS[d.spellId] ? d.spellId : DEFAULT_SPELL, ready: false,
     augments: [], offer: [], rerolls: 0, picked: false, lastSeq: 0,
-    gold: opts.mode === '3v3' ? ECONOMY.startGold : 0, items: [], lv: 1, xp: 0, k: 0, d: 0, a: 0,
+    gold: isLaneMode(opts.mode) ? ECONOMY.startGold : 0, items: [], lv: 1, xp: 0, k: 0, d: 0, a: 0,
   }));
   w.inputs = w.players.map(() => null);
   w.match = {
@@ -89,7 +90,7 @@ export function startRound(w) {
   }
   m.roundTicks = 0; m.roundTime = 0;
   m.zoneR = w.map.radius;
-  if (m.mode === '3v3') { initLane(w); for (const p of w.players) applyItems(w, p); }
+  if (isLaneMode(m.mode)) { initLane(w); for (const p of w.players) applyItems(w, p); }
   m.rune = { state: 'pending', x: w.map.rune.x, y: w.map.rune.y };
   m.phase = 'countdown'; m.phaseT = RULES.countdown;
   emit(w, { e: 'roundStart', rd: m.round });
@@ -112,7 +113,7 @@ export function updatePhase(w) {
       }
       break;
     case 'countdown':
-      if (m.phaseT <= 0) { m.phase = 'round'; m.phaseT = m.mode === '3v3' ? ECONOMY.timeLimit : RULES.roundTime; emit(w, { e: 'fight', rd: m.round }); }
+      if (m.phaseT <= 0) { m.phase = 'round'; m.phaseT = isLaneMode(m.mode) ? ECONOMY.timeLimit : RULES.roundTime; emit(w, { e: 'fight', rd: m.round }); }
       break;
     case 'roundEnd':
       if (m.phaseT <= 0) {

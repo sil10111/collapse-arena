@@ -31,14 +31,17 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .brand p { margin: 4px 0 0; font-size: 12px; letter-spacing: .2em; color: var(--muted); }
 .status { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); padding: 5px 12px; border: 1px solid var(--line); border-radius: 999px; background: rgba(15,23,42,.6); }
 .status.ok .dot { background: #22c55e; box-shadow: 0 0 6px #22c55e; } .status.wait .dot { background: var(--gold); } .status.bad .dot { background: #ef4444; }
-.modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; width: 100%; }
+.modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: 100%; }
+@media (min-width: 1100px) { .modes { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .mode { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 10px; backdrop-filter: blur(6px); }
 .mode h2 { margin: 0; font-size: 20px; }
 .mode p { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); flex: 1; }
 .mode .tag { position: absolute; top: 14px; right: 14px; font-size: 11px; font-weight: 700; color: var(--ally); border: 1px solid rgba(56,189,248,.4); border-radius: 6px; padding: 1px 6px; }
 /* ---------- 3v3 ---------- */
 .tag.hot { color: var(--gold); border-color: rgba(251,191,36,.5); }
-#m-3v3 .btn + .btn { margin-top: 6px; }
+#m-3v3 .btn + .btn, #m-5v5 .btn + .btn { margin-top: 6px; }
+#m-5v5 { border-color: rgba(167,139,250,.45); background: linear-gradient(160deg, rgba(49,46,129,.35), rgba(15,23,42,.7)); }
+#m-5v5 .tag { color: #c4b5fd; border-color: rgba(196,181,253,.5); }
 #m-3v3 .tip { display: block; margin-top: 6px; font-size: 11px; }
 .mm .btn.sm { padding: 3px 10px; font-size: 12px; margin-left: 4px; }
 #lane-hud { position: fixed; left: calc(8px + var(--sal)); top: calc(46px + var(--sat)); z-index: 6; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; pointer-events: none; }
@@ -270,3 +273,22 @@ footer { font-size: 11px; color: #64748b; text-align: center; }
 
 
 .seg.seg2 { grid-template-columns: repeat(2, 1fr); margin: 2px 0 8px; }
+
+/* 5v5：顶部击杀比分 + 战绩面板 */
+.pips .ks { font-size: 16px; font-variant-numeric: tabular-nums; min-width: 20px; text-align: center; display: inline-block; }
+.pips .ks.ally { color: var(--ally); } .pips .ks.enemy { color: var(--enemy); }
+#score5 { position: fixed; top: calc(44px + var(--sat)); left: 50%; transform: translateX(-50%); z-index: 8; width: min(560px, calc(100vw - 2 * (min(178px, max(100px, min(30vh, 17vw))) + 26px))); min-width: 300px; max-height: calc(100vh - 56px); overflow: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 6px; background: rgba(2,6,23,.86); border: 1px solid var(--line); border-radius: 12px; backdrop-filter: blur(6px); }
+#score5.hidden { display: none; }
+#score5 .sc { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+#score5 .sh { display: flex; justify-content: space-between; font-size: 11px; padding: 0 4px; }
+#score5 .sc.ally .sh b { color: var(--ally); } #score5 .sc.enemy .sh b { color: var(--enemy); }
+#score5 .sr { display: grid; grid-template-columns: minmax(0, 1fr) 20px 44px auto; gap: 4px; align-items: center; font-size: 11px; padding: 2px 4px; border-radius: 6px; background: rgba(148,163,184,.07); min-width: 0; }
+#score5 .sr.me { outline: 1px solid rgba(251,191,36,.6); }
+#score5 .sr.dead { opacity: .5; }
+#score5 .hn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#score5 .lv { color: #c4b5fd; text-align: center; font-weight: 700; }
+#score5 .kda { font-variant-numeric: tabular-nums; text-align: center; }
+#score5 .its { display: flex; gap: 2px; }
+#score5 .its i { width: 14px; height: 14px; border-radius: 3px; background: rgba(15,23,42,.9); border: 1px solid rgba(148,163,184,.25); font-size: 9px; font-style: normal; line-height: 12px; text-align: center; color: var(--text); overflow: hidden; }
+#score5 .its i.t1 { border-color: rgba(148,163,184,.6); } #score5 .its i.t2 { border-color: rgba(251,191,36,.8); color: var(--gold); }
+@media (max-width: 900px) { #score5 .its i { width: 12px; height: 12px; font-size: 8px; line-height: 10px; } }

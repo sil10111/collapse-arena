@@ -306,7 +306,7 @@ export function drawFx2(R, t) {
     const p = f.x !== undefined ? R.ws(f.x, f.y) : null;
     ctx.save();
     switch (f.type) {
-      case 'shock': { const rr = (f.r0 + (f.r1 - f.r0) * easeOut(k)) * s; ctx.beginPath(); ctx.arc(p.x, p.y, rr, 0, TAU); ctx.strokeStyle = rgba(f.col, (1 - k) * 0.9); ctx.lineWidth = (f.lw || 4) * (1 - k * 0.6) * Math.max(0.7, s); ctx.stroke();
+      case 'shock': { const rr = (f.r0 + (f.r1 - f.r0) * easeOut(k)) * s; ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(1, rr), 0, TAU); ctx.strokeStyle = rgba(f.col, (1 - k) * 0.9); ctx.lineWidth = (f.lw || 4) * (1 - k * 0.6) * Math.max(0.7, s); ctx.stroke();
         if (f.fill) { ctx.fillStyle = rgba(f.col, (1 - k) * f.fill); ctx.fill(); } break; }
       case 'flash': { ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, f.r * s); g.addColorStop(0, rgba(f.col, (1 - k) * 0.9)); g.addColorStop(1, rgba(f.col, 0)); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, f.r * s, 0, TAU); ctx.fill(); break; }
       case 'rift': { ctx.globalCompositeOperation = 'lighter'; const h = f.r * s * (k < 0.2 ? k / 0.2 : 1) , w2 = h * 0.28 * (1 - k); ctx.translate(p.x, p.y); ctx.rotate(f.a + Math.PI / 2);

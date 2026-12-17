@@ -1,7 +1,8 @@
 // 崩塌角斗场 —— 客户端入口：大厅、会话（本地 AI / 在线）、HUD 与覆盖层
 import { createWorld, tick, snapshot, drainEvents, setInput, DT } from '../shared/engine/world.js';
 import { setPrep, pickAugment, rerollAugment, debugResetRound } from '../shared/engine/matchFlow.js';
-import { createAI, aiThink, AI_LEVELS, peakLineup } from '../shared/engine/ai.js';
+import { createAI, aiThink, AI_LEVELS, peakLineup, fillHeroFor } from '../shared/engine/ai.js';
+import { riftEvent } from './rift.js';
 import { JUNGLE } from '../shared/config/jungle.js';
 import { resolveStatic } from '../shared/engine/physics.js';
 import { HEROES, HERO_LIST, DEFAULT_HERO } from '../shared/config/heroes/index.js';
@@ -17,10 +18,11 @@ import { audio } from './audio.js';
 import { onEvent2, SFX2 } from './fx2.js';
 import { onEvent3, SFX3, HERO3 } from './fx3.js';
 Object.assign(audio, SFX2, SFX3);
-import { buyItem, sellItem } from '../shared/engine/lane.js';
+import { buyItem, sellItem, fountainOf } from '../shared/engine/lane.js';
 import { ITEMS, ITEM_BY_ID, RECOMMENDED, MAX_ITEMS, priceFor, fmtStat } from '../shared/config/items.js';
 import { ECONOMY } from '../shared/config/economy.js';
 import { LANE } from '../shared/config/lane.js';
+import { JUNGLE5 } from '../shared/config/rift.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -43,10 +45,16 @@ function interp(a, b, t) {
 
 // ---------------- 会话 ----------------
 class LocalSession {
-  constructor(level, bestOf = 3, lane = false, peak = false) {
+  constructor(level, bestOf = 3, lane = false, peak = false, five = false) {
     const seed = (Math.random() * 2 ** 31) >>> 0;
-    this.mode = 'ai'; this.mySlot = 0; this.myTeam = 0; this.level = level; this.bestOf = bestOf; this.lane = lane; this.peak = !!(lane && peak);
-    if (lane) {
+    this.mode = 'ai'; this.mySlot = 0; this.myTeam = 0; this.level = level; this.bestOf = bestOf; this.lane = lane || five; this.five = !!five; this.peak = !!((lane || five) && peak);
+    if (five) {
+      // 5v5 峡谷：你 + 4 名 AI 队友 vs 5 名 AI；AI 按分路职责（上单 / 打野 / 中单 / 射手 / 辅助）选英雄
+      const players = Array.from({ length: 10 }, (_, s) => s === 0 ? { name: '你', teamId: 0 } : { name: (s < 5 ? '队友' : '敌方') + ' · AI', teamId: s < 5 ? 0 : 1, isAI: true });
+      this.w = createWorld({ seed, mode: '5v5', players });
+      this.ais = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(s => createAI(this.peak ? 'hard' : level, s, seed + 7 * s, { heroId: fillHeroFor('5v5', s), peak: this.peak }));
+      this.ai = this.ais[0];
+    } else if (lane) {
       // 3v3：你 + 2 名 AI 队友 vs 3 名 AI；AI 队友自动选择与你不同的英雄
       const players = Array.from({ length: 6 }, (_, s) => s === 0 ? { name: '你', teamId: 0 } : { name: (s < 3 ? '队友' : '敌方') + ' · AI', teamId: s < 3 ? 0 : 1, isAI: true });
       this.w = createWorld({ seed, mode: '3v3', players });
@@ -76,7 +84,12 @@ class LocalSession {
   refresh() { this.cur = snapshot(this.w); this.prev = this.cur; }
   prep(passiveId, ready, spellId, heroId) {
     setPrep(this.w, 0, { heroId: heroId || DEFAULT_HERO, passiveId, spellId, ready });
-    if (this.lane) {                       // 队友 AI：与你的英雄互补
+    if (this.five) {                       // 5v5：队友按职责补位，避开你的英雄
+      const mine = this.w.players[0].heroId, roles = [1, 2, 3, 4].map(s => fillHeroFor('5v5', s));
+      const pool = [fillHeroFor('5v5', 0), ...roles].filter(id => id !== mine).concat(HERO_LIST.map(h => h.id).filter(id => id !== mine));
+      const used = new Set([mine]);
+      [1, 2, 3, 4].forEach(s => { const want = roles[s - 1] !== mine ? roles[s - 1] : pool.find(id => !used.has(id) && !roles.includes(id)); used.add(want); if (this.w.players[s].heroId !== want) setPrep(this.w, s, { heroId: want }); });
+    } else if (this.lane) {                       // 队友 AI：与你的英雄互补
       const mine = this.w.players[0].heroId;
       const others = this.peak ? peakLineup([mine], this.lineupSeed % 3).filter(id => id !== mine) : HERO_LIST.map(h => h.id).filter(id => id !== mine);
       [1, 2].forEach((s, i) => { if (this.w.players[s].heroId !== others[i]) setPrep(this.w, s, { heroId: others[i] }); });
@@ -92,7 +105,7 @@ class LocalSession {
 
 class RemoteSession {
   constructor(net, start) {
-    this.net = net; this.mode = 'pvp'; this.mySlot = start.slot; this.myTeam = start.team; this.code = start.code; this.bo = start.bo || 3; this.lane = start.mode === '3v3';
+    this.net = net; this.mode = 'pvp'; this.mySlot = start.slot; this.myTeam = start.team; this.code = start.code; this.bo = start.bo || 3; this.lane = start.mode === '3v3' || start.mode === '5v5'; this.five = start.mode === '5v5';
     this.snaps = []; this.pending = []; this.sendAcc = 0; this.own = null; this.lastSample = null; this.closed = false;
     net.on(S2C.SNAP, m => this.onSnap(m));
   }
@@ -130,7 +143,7 @@ class RemoteSession {
       if (lu.cmv && !lu.c && !lu.mv && mv && latest.ph === 'round') {
         const ext = Math.min(0.12, (now - latest.recv) / 1000 + this.net.rtt / 2000);
         const tmp = { x: tx + mv.mx * lu.ms * ext, y: ty + mv.my * lu.ms * ext, radius: lu.r };
-        resolveStatic(this.lane ? MAPS.twinLanes : MAPS.shatterRing, tmp); tx = tmp.x; ty = tmp.y;
+        resolveStatic(this.five ? MAPS.rift : this.lane ? MAPS.twinLanes : MAPS.shatterRing, tmp); tx = tmp.x; ty = tmp.y;
       }
       if (!this.own || this.own.id !== lu.id || Math.hypot(tx - this.own.x, ty - this.own.y) > 180) this.own = { id: lu.id, x: tx, y: ty };
       else { const k = lu.mv ? 0.55 : 0.32; this.own.x += (tx - this.own.x) * k; this.own.y += (ty - this.own.y) * k; }
@@ -187,7 +200,7 @@ net.onStatus = s => { if (s === 'open') app.wsConnectedOnce = true; renderServer
 setInterval(renderServerStatus, 2000);
 net.on(S2C.PONG, () => renderServerStatus());
 net.on(S2C.QUEUED, () => setMM('queue'));
-net.on(S2C.ROOM, m => { app.room = m; setMM('room', m.code + (m.mode === '3v3' ? ' · 3v3' : m.bo ? ' · BO' + m.bo : '')); });
+net.on(S2C.ROOM, m => { app.room = m; setMM('room', m.code + (m.mode === '3v3' || m.mode === '5v5' ? ' · ' + m.mode : m.bo ? ' · BO' + m.bo : '')); });
 net.on(S2C.CANCELLED, () => setMM(null));
 net.on(S2C.ERROR, m => { toast(m.msg); setMM(null); });
 net.on(S2C.START, m => { setMM(null); startSession(new RemoteSession(net, m)); toast('匹配成功！房间 ' + m.code); });
@@ -200,7 +213,7 @@ function setMM(kind, code) {
   if (!kind) { el.innerHTML = ''; el.classList.remove('show'); return; }
   el.classList.add('show');
   el.innerHTML = kind === 'queue' ? '<i class="spin"></i>正在匹配对手… <button class="link" data-act="cancel">取消</button>'
-    : app.room && app.room.mode === '3v3' ? `房间码 <b class="code">${esc(code)}</b> ${app.room.n}/6 人 ${app.room.host ? '<button class="btn primary sm" data-act="start3">开始（AI 补位）</button>' : '等待房主开始…'} <button class="link" data-act="cancel">取消</button>`
+    : app.room && (app.room.mode === '3v3' || app.room.mode === '5v5') ? `房间码 <b class="code">${esc(code)}</b> ${app.room.n}/${app.room.mode === '5v5' ? 10 : 6} 人 ${app.room.host ? '<button class="btn primary sm" data-act="start3">开始（AI 补位）</button>' : '等待房主开始…'} <button class="link" data-act="cancel">取消</button>`
     : `房间码 <b class="code">${esc(code)}</b> 等待好友加入… <button class="link" data-act="cancel">取消</button>`;
 }
 function needNet() { if (!net.open) { toast('未连接到服务器，请稍后重试'); return false; } return true; }
@@ -231,6 +244,15 @@ $('#lane-ai').addEventListener('click', e => {
   for (const x of $('#lane-ai').children) x.classList.toggle('on', x === b);
 });
 $('#btn-3v3-ai').addEventListener('click', () => startSession(new LocalSession(app.level, 3, true, app.peak)));
+$('#rift-ai').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  app.peak5 = b.dataset.pk === '1';
+  for (const x of $('#rift-ai').children) x.classList.toggle('on', x === b);
+});
+$('#btn-5v5-ai').addEventListener('click', () => startSession(new LocalSession(app.level, 3, false, app.peak5, true)));
+$('#btn-5v5-create').addEventListener('click', () => { if (needNet()) { $('#mm').scrollIntoView({ block: 'nearest' }); net.send({ type: C2S.CREATE, mode: '5v5' }); } });
+$('#btn-score').addEventListener('click', () => toggleScore());
+addEventListener('keydown', e => { if (e.key === 'Tab' && app.session && app.session.five) { e.preventDefault(); if (!e.repeat) toggleScore(); } });
 $('#btn-3v3-create').addEventListener('click', () => { if (needNet()) { $('#mm').scrollIntoView({ block: 'nearest' }); net.send({ type: C2S.CREATE, mode: '3v3' }); } });
 
 function startSession(s) {
@@ -243,9 +265,10 @@ function startSession(s) {
   $('#debug').classList.toggle('hidden', s.mode !== 'ai');
   $('#debug').classList.add('collapsed');
   $('#dbg-cd').checked = false; $('#dbg-hit').checked = false; app.debug.hitbox = false;
-  $('#hud-mode').textContent = s.lane ? (s.mode === 'ai' ? '3v3 双线 · ' + (s.peak ? '巅峰人机' : AI_LEVELS[s.level].name) : '3v3 在线 · ' + (s.code || '')) : s.mode === 'ai' ? '1v1 训练 · ' + AI_LEVELS[s.level].name : '1v1 在线 · ' + (s.code || '');
+  $('#hud-mode').textContent = s.five ? (s.mode === 'ai' ? '5v5 峡谷 · ' + (s.peak ? '巅峰人机' : '普通人机') : '5v5 在线 · ' + (s.code || '')) : s.lane ? (s.mode === 'ai' ? '3v3 双线 · ' + (s.peak ? '巅峰人机' : AI_LEVELS[s.level].name) : '3v3 在线 · ' + (s.code || '')) : s.mode === 'ai' ? '1v1 训练 · ' + AI_LEVELS[s.level].name : '1v1 在线 · ' + (s.code || '');
   if (!s.lane && (s.w || s.bo)) $('#hud-mode').textContent += ' · BO' + (s.w ? s.w.match.bo : s.bo);
   $('#lane-hud').classList.toggle('hidden', !s.lane); closeShop(); app.laneKey = '';
+  $('#btn-score').classList.toggle('hidden', !s.five); closeScore();
   $('#debug').classList.toggle('hidden', s.mode !== 'ai' || !!s.lane);
   renderServerStatus();
 }
@@ -257,7 +280,7 @@ function backToLobby() {
   $('#lobby').classList.remove('hidden');
   $('#hud').classList.add('hidden');
   $('#debug').classList.add('hidden');
-  $('#lane-hud').classList.add('hidden'); closeShop();
+  $('#lane-hud').classList.add('hidden'); closeShop(); closeScore();
   $('#overlay').innerHTML = ''; $('#overlay').className = '';
   app.uiKey = '';
 }
@@ -476,7 +499,12 @@ function handleEvents(v, evs) {
         if (victim && victim.s === s.mySlot) banner('你已阵亡', e.rt + ' 秒后复活 · 可在此时购买装备', 'lose');
         break;
       }
-      case 'dragonSoon': toast('龙王将在 ' + e.s + ' 秒后于中央龙坑苏醒'); break;
+      case 'dragonSoon': toast(s.five ? '风暴龙王将在 ' + e.s + ' 秒后于下方龙坑苏醒' : '龙王将在 ' + e.s + ' 秒后于中央龙坑苏醒'); break;
+      case 'heraldSoon': toast('裂谷先锋将在 ' + e.s + ' 秒后于上方先锋坑出现'); break;
+      case 'heraldSpawn': banner('裂谷先锋现身', '上方先锋坑 · 击杀获得「先锋破塔」', 'fight'); rnd.addFx({ type: 'ring', x: e.x || 0, y: e.y || 0, r0: 40, r1: 300, col: '#c084fc', lw: 5, dur: 900 }); break;
+      case 'heraldKill': banner(e.tm === s.myTeam ? '我方击杀裂谷先锋' : '敌方击杀裂谷先锋', '先锋破塔：对防御塔 / 水晶伤害 +' + Math.round(JUNGLE5.herald.reward.siege * 100) + '% · ' + e.d + ' 秒', e.tm === s.myTeam ? 'ally' : 'enemy'); break;
+      case 'bossEnrage': toast('风暴龙王进入狂暴阶段！'); riftEvent(rnd, e, v); break;
+      case 'mobAtk': case 'mobSplit': riftEvent(rnd, e, v); break;
       case 'dragonSpawn': banner('龙王苏醒', '中央龙坑 · 击杀获得团队增益', 'fight'); rnd.addFx({ type: 'ring', x: e.x || 0, y: e.y || 0, r0: 40, r1: 320, col: '#f97316', lw: 5, dur: 900 }); rnd.shake = Math.max(rnd.shake, 8); break;
       case 'dragonKill': banner(e.tm === s.myTeam ? '我方击杀龙王' : '敌方击杀龙王', '龙魂：伤害 +' + Math.round(JUNGLE.dragon.reward.dmg * 100) + '% · 移速 +' + Math.round(JUNGLE.dragon.reward.ms * 100) + '% · 回复 · ' + JUNGLE.dragon.reward.buffDur + ' 秒', e.tm === s.myTeam ? 'win' : 'lose'); rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 30, r1: 360, col: '#f97316', lw: 6, dur: 900 }); rnd.shake = Math.max(rnd.shake, 14); break;
       case 'dragonCast': rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 90, r1: 20, col: '#fb923c', lw: 3, dur: 500 }); break;
@@ -542,13 +570,14 @@ function updateLaneTop(v) {
   const key = 'L|' + label + '|' + time;
   if (key === app.hudKey) return;
   app.hudKey = key;
-  $('#pips0').innerHTML = ''; $('#pips1').innerHTML = '';
+  if (s.five) { $('#pips0').innerHTML = '<b class="ks ally">' + k[s.myTeam] + '</b>'; $('#pips1').innerHTML = '<b class="ks enemy">' + k[1 - s.myTeam] + '</b>'; }
+  else { $('#pips0').innerHTML = ''; $('#pips1').innerHTML = ''; }
   $('#hud-timer').textContent = time; $('#hud-timer').classList.remove('warn');
   $('#hud-round').textContent = label; $('#hud-round').classList.remove('warn');
 }
 
 // ---------- 3v3：金币 / 商店 / 回城 ----------
-function myFountain(team) { return { x: LANE.fountain.x * (team === 0 ? 1 : -1), y: 0 }; }
+function myFountain(team) { return fountainOf(team, { match: { mode: app.session && app.session.five ? '5v5' : '3v3' } }); }
 function shopAllowed(v) {
   const s = app.session, me = v.u.find(u => u.s === s.mySlot);
   if (v.ph === 'prep' || v.ph === 'countdown') return true;
@@ -582,6 +611,7 @@ function updateLaneHud(v) {
     if (rp >= 0) rs.textContent = '复活倒计时 ' + rp + 's';
   }
   if (app.shopOpen) renderShop(v, p, can);
+  renderScore(v);
 }
 function renderShop(v, p, can) {
   const s = app.session;
@@ -697,7 +727,7 @@ $('#overlay').addEventListener('click', e => {
   else if (act === 'ready') { s.prep(app.selPassive, true, curSp(), curHero()); app.uiKey = ''; }
   else if (act === 'aug') { s.pick(b.dataset.id); app.uiKey = ''; }
   else if (act === 'reroll') { s.reroll(); app.uiKey = ''; }
-  else if (act === 'again') startSession(new LocalSession(s.level, s.bestOf || 3, !!s.lane, s.peak));
+  else if (act === 'again') startSession(new LocalSession(s.level, s.bestOf || 3, !!s.lane && !s.five, s.peak, !!s.five));
   else if (act === 'lobby') backToLobby();
   else if (act === 'requeue') { backToLobby(); if (needNet()) net.send({ type: C2S.QUEUE, mode: '1v1' }); }
 });
@@ -756,3 +786,17 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button, .mode.soon');
   if (b && !b.classList.contains('mute-btn')) audio.sfx('click');
 }, true);
+
+// ---------- 5v5：可展开战绩面板（10 人：英雄 / 等级 / KDA / 装备） ----------
+function closeScore() { app.scoreOpen = false; const el = $('#score5'); if (el) { el.classList.add('hidden'); el.innerHTML = ''; } const b = $('#btn-score'); if (b) b.classList.remove('active'); }
+function toggleScore() { if (app.scoreOpen) { closeScore(); return; } app.scoreOpen = true; app.scoreKey = ''; $('#score5').classList.remove('hidden'); $('#btn-score').classList.add('active'); }
+function renderScore(v) {
+  const s = app.session; if (!app.scoreOpen || !s || !s.five) return;
+  const key = v.pl.map(p => [p.h, p.lv, p.k, p.d, p.a, (p.it || []).join('.')].join(',')).join('|') + '|' + (v.kills || []).join(':');
+  if (key === app.scoreKey) return; app.scoreKey = key;
+  const k = v.kills || [0, 0];
+  const row = p => { const h = HEROES[p.h], dead = v.u.find(u => u.s === p.s && u.dead);
+    return `<div class="sr ${p.s === s.mySlot ? 'me' : ''} ${dead ? 'dead' : ''}"><b class="hn">${esc(h ? h.name : '?')}</b><span class="lv">${p.lv || 1}</span><span class="kda">${p.k || 0}/${p.d || 0}/${p.a || 0}</span><span class="its">${Array.from({ length: MAX_ITEMS }, (_, i) => { const it = ITEM_BY_ID[(p.it || [])[i]]; return `<i class="${it ? 't' + it.tier : ''}" title="${it ? esc(it.name) : ''}">${it ? esc(it.name.slice(0, 1)) : ''}</i>`; }).join('')}</span></div>`; };
+  const col = t => `<div class="sc ${t === s.myTeam ? 'ally' : 'enemy'}"><div class="sh"><b>${t === s.myTeam ? '我方' : '敌方'}</b><span>${k[t]} 击杀</span></div>${v.pl.filter(p => p.tm === t).map(row).join('')}</div>`;
+  $('#score5').innerHTML = col(s.myTeam) + col(1 - s.myTeam);
+}

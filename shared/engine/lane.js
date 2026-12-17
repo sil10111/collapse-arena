@@ -2,16 +2,19 @@
 import { DT, emit, norm, getUnit } from './core.js';
 import { recompute } from './statusSystem.js';
 import { LANE } from '../config/lane.js';
+import { laneCfg, laneCfgOf, teamSize, isLaneMode, stealthCfg } from './mode.js';
+import { brushAt } from '../config/maps.js';
 import { ECONOMY } from '../config/economy.js';
 import { ITEM_BY_ID, MAX_ITEMS, itemStats, priceFor } from '../config/items.js';
 import { LEVELS, xpToNext } from '../config/levels.js';
 import { initJungle, updateJungle, thinkNeutral, neutralKilled, JCODE } from './jungle.js';
 
 export const MINION_CODE = { melee: 0, ranged: 1, siege: 2, tower: 3, crystal: 4, ...JCODE };
-const side = t => (t === 0 ? 1 : -1);                     // 队伍 1：x 镜像
-export const fountainOf = t => ({ x: LANE.fountain.x * side(t), y: LANE.fountain.y });
-export const pathOf = (t, lane) => LANE.paths[lane].map(p => ({ x: p.x * side(t), y: p.y }));
-export const isLane = w => w.match && w.match.mode === '3v3';
+// 坐标按模式变换：3v3 队伍 1 为 x 镜像；5v5 队伍 1 为 (x,y)→(y,x)
+const cfgOf = w => (w && w.match ? laneCfg(w) : LANE);
+export const fountainOf = (t, w) => { const L = cfgOf(w); return L.xf(t, L.fountain); };
+export const pathOf = (t, lane, w) => { const L = cfgOf(w); return L.paths[lane].map(p => L.xf(t, p)); };
+export const isLane = w => !!w.match && isLaneMode(w.match.mode);
 const d2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export function npc(w, kind, team, x, y, o) {
@@ -30,48 +33,51 @@ export function npc(w, kind, team, x, y, o) {
 /** 开局：英雄放到泉水，生成防御塔与水晶 */
 export function initLane(w) {
   const m = w.match;
-  m.kills = [0, 0]; m.wave = 0; m.nextWave = LANE.firstWave; m.goldT = 0;
+  const LC = laneCfg(w);
+  m.kills = [0, 0]; m.wave = 0; m.nextWave = LC.firstWave; m.goldT = 0;
   w.fx.onKill = onKill;
   for (const t of [0, 1]) {
-    for (const tw of LANE.towers) {
-      const T = LANE.tower;
-      const u = npc(w, 'tower', t, tw.x * side(t), tw.y, { r: T.r, hp: T.hp[tw.tier - 1], extra: { structure: true, fixed: true, lane: tw.lane, tier: tw.tier, streak: 0, streakId: 0, cfg: T } });
+    for (const tw of LC.towers) {
+      const T = LC.tower, q = LC.xf(t, tw);
+      const u = npc(w, 'tower', t, q.x, q.y, { r: T.r, hp: T.hp[tw.tier - 1], extra: { structure: true, fixed: true, lane: tw.lane, tier: tw.tier, streak: 0, streakId: 0, cfg: T } });
       w.units.push(u);
     }
-    const C = LANE.crystalStats;
-    w.units.push(npc(w, 'crystal', t, LANE.crystal.x * side(t), LANE.crystal.y, { r: C.r, hp: C.hp, extra: { structure: true, fixed: true, streak: 0, streakId: 0, cfg: C } }));
+    const C = LC.crystalStats, cq = LC.xf(t, LC.crystal);
+    w.units.push(npc(w, 'crystal', t, cq.x, cq.y, { r: C.r, hp: C.hp, extra: { structure: true, fixed: true, streak: 0, streakId: 0, cfg: C } }));
   }
   updateProtection(w);
   initJungle(w);
   for (const u of w.units) recompute(w, u);
 }
 
-/** 内塔受外塔保护；水晶在任一内塔被摧毁后才可被攻击 */
+/** 内塔受外塔保护（逐级）；水晶在任一路最内塔被摧毁后才可被攻击 */
 export function updateProtection(w) {
+  const LC = laneCfg(w);
   const alive = (t, lane, tier) => w.units.some(u => u.kind === 'tower' && !u.dead && u.teamId === t && u.lane === lane && u.tier === tier);
   for (const u of w.units) {
     if (!u.structure || u.dead) continue;
     const was = !!u.invuln;
-    if (u.kind === 'tower') u.invuln = u.tier === 2 && alive(u.teamId, u.lane, 1);
-    else u.invuln = alive(u.teamId, 'top', 2) && alive(u.teamId, 'bot', 2);
+    if (u.kind === 'tower') u.invuln = u.tier > 1 && alive(u.teamId, u.lane, u.tier - 1);
+    else u.invuln = LC.lanes.every(L => alive(u.teamId, L, LC.tiers));
     if (was !== u.invuln) recompute(w, u);
   }
 }
 
-export function minionScale(w) { const min = w.match.roundTime / 60; return { hp: 1 + LANE.minionScalePerMin.hp * min, dmg: 1 + LANE.minionScalePerMin.dmg * min }; }
+export function minionScale(w) { const min = w.match.roundTime / 60; return { hp: 1 + laneCfg(w).minionScalePerMin.hp * min, dmg: 1 + laneCfg(w).minionScalePerMin.dmg * min }; }
 
 function spawnWave(w) {
   const m = w.match;
   m.wave++;
   const alive = w.units.reduce((n, u) => n + (u.kind === 'minion' && !u.dead ? 1 : 0), 0);
-  if (alive >= LANE.maxMinions) return;
+  const LC = laneCfg(w);
+  if (alive >= LC.maxMinions) return;
   const sc = minionScale(w);
   const types = ['melee', 'melee', 'melee', 'ranged', 'ranged'];
-  if (m.wave % LANE.siegeEvery === 0) types.push('siege');
-  for (const t of [0, 1]) for (const lane of ['top', 'bot']) {
-    const path = pathOf(t, lane), p0 = path[0], dir = norm(path[1].x - p0.x, path[1].y - p0.y);
+  if (m.wave % laneCfg(w).siegeEvery === 0) types.push('siege');
+  for (const t of [0, 1]) for (const lane of LC.lanes) {
+    const path = pathOf(t, lane, w), p0 = path[0], dir = norm(path[1].x - p0.x, path[1].y - p0.y);
     types.forEach((mt, i) => {
-      const c = LANE.minion[mt];
+      const c = laneCfg(w).minion[mt];
       const back = i * 34, lat = (i % 2 ? 1 : -1) * 14;
       const u = npc(w, 'minion', t, p0.x - dir.x * back - dir.y * lat, p0.y - dir.y * back + dir.x * lat, { r: c.r, hp: Math.round(c.hp * sc.hp), speed: c.speed, extra: { mt, lane, wp: 1, path, dmg: c.dmg * sc.dmg, cfg: c } });
       recompute(w, u);
@@ -116,7 +122,7 @@ function helpTarget(w, u, heroes, now, range) {
   // 敌方英雄近期攻击了我方英雄：转火
   let best = null, bd = range;
   for (const h of heroes) {
-    if (h.teamId === u.teamId || h.flags.untargetable || !(now - (h.heroAggroT ?? -99) <= LANE.helpWindow)) continue;
+    if (h.teamId === u.teamId || h.flags.untargetable || h.hid || !(now - (h.heroAggroT ?? -99) <= laneCfg(w).helpWindow)) continue;
     const d = d2(u, h) - h.radius;
     if (d < bd) { bd = d; best = h; }
   }
@@ -127,16 +133,16 @@ function thinkMinion(w, u, heroes, now) {
   const c = u.cfg;
   u.rethink -= DT;
   let t = getUnit(w, u.tg);
-  if (!canHit(u, t) || d2(u, t) > LANE.leash) { t = null; u.tg = 0; }
+  if (!canHit(u, t) || d2(u, t) > laneCfg(w).leash) { t = null; u.tg = 0; }
   if (u.rethink <= 0 && u.atkT < 0) {
     u.rethink = 0.3;
-    let nt = helpTarget(w, u, heroes, now, LANE.aggro);
+    let nt = helpTarget(w, u, heroes, now, laneCfg(w).aggro);
     if (!nt && !(t && t.kind === 'minion')) {
-      let bm = null, bmd = LANE.aggro, bs = null, bsd = LANE.aggro, bh = null, bhd = LANE.aggro;
+      let bm = null, bmd = laneCfg(w).aggro, bs = null, bsd = laneCfg(w).aggro, bh = null, bhd = laneCfg(w).aggro;
       for (const o of w.units) {
-        if (o.dead || o.teamId === u.teamId || o.flags.untargetable || o.neutral) continue;
+        if (o.dead || o.teamId === u.teamId || o.flags.untargetable || o.neutral || o.hid) continue;
         const d = d2(u, o) - o.radius;
-        if (d > LANE.aggro) continue;
+        if (d > laneCfg(w).aggro) continue;
         if (o.kind === 'minion') { if (d < bmd) { bmd = d; bm = o; } }
         else if (o.structure) { if (d < bsd) { bsd = d; bs = o; } }
         else if (d < bhd) { bhd = d; bh = o; }
@@ -164,7 +170,7 @@ function thinkMinion(w, u, heroes, now) {
 function thinkStructure(w, u, heroes, now) {
   const c = u.cfg;
   let t = getUnit(w, u.tg);
-  const inRange = o => o && !o.dead && o.teamId !== u.teamId && !o.neutral && !o.flags.untargetable && d2(u, o) <= c.range + o.radius;
+  const inRange = o => o && !o.dead && o.teamId !== u.teamId && !o.neutral && !o.flags.untargetable && !o.hid && d2(u, o) <= c.range + o.radius;
   if (!inRange(t)) { t = null; u.tg = 0; }
   if (u.atkT < 0) {
     const help = helpTarget(w, u, heroes, now, c.range);
@@ -199,7 +205,7 @@ export function updateLane(w) {
   m.roundTicks++;
   m.roundTime = m.roundTicks * DT;
   m.phaseT = Math.max(0, ECONOMY.timeLimit - m.roundTime);
-  if (m.roundTime >= m.nextWave - 1e-9) { spawnWave(w); m.nextWave += LANE.waveInterval; }
+  if (m.roundTime >= m.nextWave - 1e-9) { spawnWave(w); m.nextWave += laneCfg(w).waveInterval; }
   for (const p of w.players) { p.gold += ECONOMY.passivePerSec * DT; giveXp(w, p, LEVELS.passivePerSec * DT); }
   updateJungle(w);
   let anyDead = false;
@@ -210,21 +216,22 @@ export function updateLane(w) {
       if (w.time >= u.respawnAt) respawn(w, u);
       continue;
     }
-    const f = fountainOf(u.teamId), df = d2(u, f);
+    const f = fountainOf(u.teamId, w), df = d2(u, f);
     if (df <= ECONOMY.fountainRadius && u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + u.maxHp * ECONOMY.fountainHeal * DT);
-    const ef = fountainOf(1 - u.teamId);
+    const ef = fountainOf(1 - u.teamId, w);
     if (d2(u, ef) <= ECONOMY.fountainCore && m.roundTicks % 15 === 0) w.fx.dealDamage(w, null, u, ECONOMY.fountainLaser * 0.5, 'true', { kind: 'zone' });
     if (u.recall) {
       const r = u.recall;
       const moving = u.move && (u.move.x || u.move.y);
       if (moving || u.cast || u.dash || u.flags.stunned || u.lastDamagedAt > r.t0 + 1e-9 || u.devouredById) { u.recall = null; emit(w, { e: 'recallStop', u: u.id }); }
       else if (w.time - r.t0 >= ECONOMY.recallTime - 1e-9) {
-        u.recall = null; u.x = f.x; u.y = f.y + (p.slot % 3 - 1) * 60;
+        u.recall = null; const o = spawnOff(w, p.slot); u.x = f.x + o.x; u.y = f.y + o.y;
         emit(w, { e: 'recallDone', u: u.id, x: Math.round(u.x), y: Math.round(u.y) });
       }
     }
   }
   if (anyDead) w.units = w.units.filter(u => !(u.npc && u.dead));
+  if (w.map.brush) updateBrush(w);
   if (m.winner < 0 && m.roundTime >= ECONOMY.timeLimit) {
     const score = [0, 1].map(t => w.units.filter(u => u.structure && u.teamId === t).reduce((s, u) => s + u.hp, 0));
     endLane(w, score[0] >= score[1] ? 0 : 1, 'time');
@@ -240,10 +247,27 @@ export function startRecall(w, u) {
 
 export function respawnTime(w) { const R = ECONOMY.respawn; return Math.min(R.max, R.base + R.perMin * w.match.roundTime / 60); }
 
+/** 泉水内的站位偏移（3v3 纵向排开；5v5 沿对角线排开） */
+function spawnOff(w, slot) {
+  const n = teamSize(w.match.mode), k = (slot % n) - (n - 1) / 2;
+  return w.match.mode === '5v5' ? { x: k * 55, y: -k * 55 } : { x: 0, y: k * 60 };
+}
+/** 草丛隐身：在草中且近 1 秒未攻击 / 施法；敌方英雄同草或贴近时可见 */
+function updateBrush(w) {
+  const S = stealthCfg(), heroes = w.units.filter(u => !u.npc && !u.dead);
+  for (const u of heroes) u.bush = brushAt(w.map, u.x, u.y);
+  for (const u of heroes) {
+    let hid = u.bush >= 0 && !(u.cast && (u.lastAtk = w.time)) && !u.dash && !u.recall && w.time - (u.lastAtk ?? -99) > S.reveal;
+    if (hid) for (const o of heroes) if (o.teamId !== u.teamId && (o.bush === u.bush || d2(o, u) < S.near)) { hid = false; break; }
+    if (u.hid !== hid) { u.hid = hid; emit(w, { e: hid ? 'brushIn' : 'brushOut', u: u.id }); }
+  }
+  for (const u of w.units) if (u.dead && u.hid) u.hid = false;
+}
+
 function respawn(w, u) {
-  const f = fountainOf(u.teamId), p = w.players[u.playerSlot];
+  const f = fountainOf(u.teamId, w), p = w.players[u.playerSlot];
   u.dead = false; u.hp = u.maxHp; u.statuses = []; u.shields = []; u.cast = null; u.dash = null; u.forced = null; u.bufQ = []; u.recall = null;
-  u.x = f.x; u.y = f.y + ((p ? p.slot : 0) % 3 - 1) * 60; u.hitBy = {};
+  const o = spawnOff(w, p ? p.slot : 0); u.x = f.x + o.x; u.y = f.y + o.y; u.hitBy = {};
   u.lastDamagedAt = w.time;
   recompute(w, u);
   emit(w, { e: 'respawn', u: u.id });
@@ -322,7 +346,7 @@ export function canShop(w, slot) {
   if (w.match.phase === 'countdown' || w.match.phase === 'prep') return true;
   if (w.match.phase !== 'round') return false;
   if (!u || u.dead) return true;
-  return d2(u, fountainOf(u.teamId)) <= ECONOMY.shopRadius;
+  return d2(u, fountainOf(u.teamId, w)) <= ECONOMY.shopRadius;
 }
 export function applyItems(w, p) {
   const u = heroUnitOf(w, p.slot);
