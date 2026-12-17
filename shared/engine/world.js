@@ -12,6 +12,7 @@ import { laneThink, updateLane, MINION_CODE } from './lane.js';
 import { xpToNext } from '../config/levels.js';
 import { updateZones, zoneSnap, markStacks } from './heroes2.js';
 import { jungleSnap } from './jungle.js';
+import { snap3 } from './heroes3.js';
 
 export { DT, TICK_RATE };
 
@@ -96,6 +97,7 @@ export function snapshot(w) {
       cd: { basic: r2(u.cds.basic), s1: r2(u.cds.s1), s2: r2(u.cds.s2), s3: r2(u.cds.s3), sp: r2(u.cds.sp) },
       cm: { basic: r2(u.cdMax.basic), s1: r2(u.cdMax.s1), s2: r2(u.cdMax.s2), s3: r2(u.cdMax.s3), sp: r2(u.cdMax.sp) },
       ...(u.heroId === 'yesuo' ? { ch: u.charges, dk: u.dart ? [u.dart.tid, Math.round(u.dart.x), Math.round(u.dart.y), r2(Math.max(0, u.dart.until - w.time))] : null, ai: w.time <= (u.afterUntil ?? -1) ? 1 : 0 } : null),
+      ...snap3(w, u),
       mk: markStacks(u), ss: u.shields.some(s => s.src === 'stoneBody') ? 1 : 0,
       ws: u.windStacks, cb: u.combo.idx, dead: u.dead, mv: u.dash ? u.dash.kind : (u.forced ? 'forced' : null),
       ms: Math.round(u.flags.moveSpeed || 0), cmv: u.flags.canMove ? 1 : 0, r: u.radius,

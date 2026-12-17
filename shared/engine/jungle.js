@@ -5,10 +5,12 @@ import { JUNGLE } from '../config/jungle.js';
 import { npc } from './lane.js';
 
 export const NEUTRAL = 2;
-export const JCODE = { golem: 5, wolf: 6, raptor: 7, dragon: 8 };
-/** 双方营地（队伍 1 一侧为 x 镜像） */
+export const JCODE = { red: 5, wolf: 6, chick: 7, dragon: 8, blue: 9, alpha: 10, raptorKing: 11, crab: 12 };
+/** 双方营地（队伍 1 一侧为 x 镜像）+ 河道中立营地（side 2） */
 export const CAMPS = [];
-for (const sd of [1, -1]) for (const c of JUNGLE.camps) CAMPS.push({ key: c.id + (sd > 0 ? 0 : 1), side: sd > 0 ? 0 : 1, x: c.x * sd, y: c.y, mobs: c.mobs.map(([t, dx, dy]) => [t, c.x * sd + dx * sd, c.y + dy]) });
+for (const sd of [1, -1]) for (const c of JUNGLE.camps) CAMPS.push({ key: c.id + (sd > 0 ? 0 : 1), id: c.id, name: c.name, side: sd > 0 ? 0 : 1, x: c.x * sd, y: c.y, respawn: c.respawn || JUNGLE.respawn, mobs: c.mobs.map(([t, dx, dy]) => [t, c.x * sd + dx * sd, c.y + dy]) });
+JUNGLE.river.forEach((c, i) => CAMPS.push({ key: c.id + i, id: c.id, name: c.name, side: 2, x: c.x, y: c.y, respawn: c.respawn || JUNGLE.respawn, patrol: c.patrol || 0, mobs: c.mobs.map(([t, dx, dy]) => [t, c.x + dx, c.y + dy]) }));
+export const isBigMonster = u => !!u && (u.kind === 'dragon' || JUNGLE.bigTypes.includes(u.mt));
 const d2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const scale = w => w.match.roundTime / 60;
 
@@ -26,7 +28,8 @@ function spawnCamp(w, i) {
   for (const [type, x, y] of c.mobs) {
     const M = JUNGLE.monsters[type];
     const u = npc(w, 'monster', NEUTRAL, x, y, { r: M.r, hp: Math.round(M.hp * (1 + S.hp * mn)), speed: M.speed,
-      extra: { mt: type, neutral: true, home: { x, y }, camp: i, cfg: M, dmg: M.dmg * (1 + S.dmg * mn), aggroId: 0, aggroT: -99, returning: false } });
+      extra: { mt: type, neutral: true, home: { x, y }, camp: i, cfg: M, dmg: M.dmg * (1 + S.dmg * mn), aggroId: 0, aggroT: -99, returning: false,
+        ...(c.patrol ? { patrol: { x0: x - c.patrol, x1: x + c.patrol, dir: (i % 2) ? -1 : 1 } } : null) } });
     recompute(w, u); w.units.push(u); st.ids.push(u.id);
   }
   emit(w, { e: 'campSpawn', i, x: c.x, y: c.y });
@@ -45,7 +48,7 @@ export function updateJungle(w) {
   const m = w.match, t = m.roundTime;
   m.jg.forEach((st, i) => {
     if (st.ids.length) {
-      if (st.ids.every(id => { const u = getUnit(w, id); return !u || u.dead; })) { st.ids = []; st.respawnAt = t + JUNGLE.respawn; emit(w, { e: 'campClear', i }); }
+      if (st.ids.every(id => { const u = getUnit(w, id); return !u || u.dead; })) { st.ids = []; st.respawnAt = t + CAMPS[i].respawn; emit(w, { e: 'campClear', i }); }
     } else if (t >= st.respawnAt - 1e-9) spawnCamp(w, i);
   });
   const D = JUNGLE.dragon, dg = m.dragon;
@@ -60,6 +63,9 @@ export function updateJungle(w) {
     if (!s || Math.abs(s.remaining - (m.dbuff[u.teamId] - w.time)) > 0.5) applyStatus(w, u, { type: 'dragon', key: 'dragon', dur: m.dbuff[u.teamId] - w.time, quiet: true });
     if (u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + u.maxHp * D.reward.regen * DT);
   }
+  // 秘法共鸣（蓝 BUFF）：每秒回复最大生命比例
+  const BR = JUNGLE.buffs.blueBuff.regenPct;
+  for (const u of w.units) if (!u.npc && !u.dead && u.hp < u.maxHp && u.statuses.some(s => s.type === 'blueBuff')) u.hp = Math.min(u.maxHp, u.hp + u.maxHp * BR * DT);
   // 龙王预警技能
   if (w.jcasts.length) {
     const keep = [];
@@ -78,10 +84,21 @@ export function updateJungle(w) {
 /** 野怪 / 龙王决策（laneThink 内，位移仲裁之前） */
 export function thinkNeutral(w, u, attackTick) {
   const J = JUNGLE, home = u.home, boss = u.kind === 'dragon';
+  if (u.patrol) {                                            // 河道灵蟹：缓慢巡逻，不主动攻击；受击后短暂加速
+    const P = u.patrol, tx = P.dir > 0 ? P.x1 : P.x0;
+    if (Math.abs(tx - u.x) < 12) P.dir = -P.dir;
+    const fast = w.time - u.aggroT < 1.5 ? u.cfg.fleeMult : 1;
+    const n = norm(tx - u.x, home.y - u.y);
+    u.move = { x: n.x * fast, y: n.y * fast }; u.tg = 0;
+    return;
+  }
   const leash = boss ? J.dragon.leashRadius : J.leash;
   if (u.returning) {
     const n = norm(home.x - u.x, home.y - u.y);
-    if (n.d < 24) { u.returning = false; u.invuln = false; u.hp = u.maxHp; u.move = { x: 0, y: 0 }; recompute(w, u); emit(w, { e: 'leash', u: u.id, x: Math.round(u.x), y: Math.round(u.y) }); }
+    u.retT = (u.retT || 0) + DT;
+    if (u.retT > 6) { u.x = home.x; u.y = home.y; n.d = 0; }          // 被岩壁卡住：直接归位
+    if (n.d < 24) {
+      u.retT = 0; u.returning = false; u.invuln = false; u.hp = u.maxHp; u.move = { x: 0, y: 0 }; recompute(w, u); emit(w, { e: 'leash', u: u.id, x: Math.round(u.x), y: Math.round(u.y) }); }
     else u.move = { x: n.x * J.returnSpeedMult, y: n.y * J.returnSpeedMult };
     return;
   }
@@ -149,6 +166,15 @@ export function neutralKilled(w, t, src, give, giveXp) {
   }
   const M = J.monsters[t.mt], g = M.gold * (1 + J.scalePerMin.gold * scale(w));
   give(w, P(killer), g, t.x, t.y, 'jungle');
+  if (M.buff && !killer.dead) {                              // 红 / 蓝 BUFF：击杀者获得 60 秒增益
+    applyStatus(w, killer, { type: M.buff, key: M.buff, dur: J.buffs.dur, src: killer.id });
+    emit(w, { e: 'buffGet', u: killer.id, b: M.buff, d: J.buffs.dur });
+  }
+  if (t.mt === 'crab') {                                     // 灵蟹：原地留下短暂加速领域
+    const Z = J.crabZone;
+    w.zones.push({ id: w.nextId++, k: 'crab', team, owner: killer.id, x: t.x, y: t.y, r: Z.r, dur: Z.dur, t: 0, pt: 0 });
+    emit(w, { e: 'crabZone', tm: team, x: Math.round(t.x), y: Math.round(t.y) });
+  }
   for (const h of w.units) {
     if (h.npc || h.dead || h.teamId !== team || d2(h, t) > J.shareRadius) continue;
     giveXp(w, P(h), M.xp);

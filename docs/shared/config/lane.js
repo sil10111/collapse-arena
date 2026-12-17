@@ -1,17 +1,17 @@
 // 3v3「双线战场」：兵线 / 防御塔 / 水晶 / 泉水（坐标与 maps.twinLanes 一致，队伍 1 为 x 镜像）
 export const LANE = {
-  hw: 1900, hh: 850,
-  laneY: 560,
-  fountain: { x: -1760, y: 0 },
-  crystal: { x: -1560, y: 0 },
+  hw: 2500, hh: 1200,
+  laneY: 880,
+  fountain: { x: -2340, y: 0 },
+  crystal: { x: -2080, y: 0 },
   // 队伍 0 视角：从己方水晶出发到敌方水晶
   paths: {
-    top: [{ x: -1480, y: -150 }, { x: -1480, y: -560 }, { x: 1480, y: -560 }, { x: 1480, y: -150 }, { x: 1560, y: 0 }],
-    bot: [{ x: -1480, y: 150 }, { x: -1480, y: 560 }, { x: 1480, y: 560 }, { x: 1480, y: 150 }, { x: 1560, y: 0 }],
+    top: [{ x: -1990, y: -200 }, { x: -1990, y: -880 }, { x: 1990, y: -880 }, { x: 1990, y: -200 }, { x: 2080, y: 0 }],
+    bot: [{ x: -1990, y: 200 }, { x: -1990, y: 880 }, { x: 1990, y: 880 }, { x: 1990, y: 200 }, { x: 2080, y: 0 }],
   },
   towers: [
-    { lane: 'top', tier: 1, x: -650, y: -560 }, { lane: 'top', tier: 2, x: -1180, y: -560 },
-    { lane: 'bot', tier: 1, x: -650, y: 560 }, { lane: 'bot', tier: 2, x: -1180, y: 560 },
+    { lane: 'top', tier: 1, x: -880, y: -880 }, { lane: 'top', tier: 2, x: -1540, y: -880 },
+    { lane: 'bot', tier: 1, x: -880, y: 880 }, { lane: 'bot', tier: 2, x: -1540, y: 880 },
   ],
   waveInterval: 25,
   firstWave: 2,

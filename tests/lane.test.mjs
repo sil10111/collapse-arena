@@ -190,8 +190,8 @@ test('英雄机制对小兵/塔生效：射手光束穿透小兵、断风剑气�
   w.match.nextWave = w.match.roundTime; run(w, 1); w.match.nextWave = 1e9;
   const ss = heroUnitOf(w, 2), df = heroUnitOf(w, 0);
   const ms = minions(w).filter(m => m.teamId === 1).slice(0, 3);
-  ms.forEach((m, i) => { m.x = 200 + i * 120; m.y = 0 + 300; m.baseSpeed = 0; });
-  ss.x = 60; ss.y = 300; ss.cds.s3 = 0;
+  ms.forEach((m, i) => { m.x = 200 + i * 120; m.y = LANE.laneY; m.baseSpeed = 0; });
+  ss.x = 60; ss.y = LANE.laneY; ss.cds.s3 = 0;
   setInput(w, 2, { mx: 0, my: 0, ax: 1, ay: 0, acts: [{ slot: 's3', ax: 1, ay: 0, seq: 1 }] });
   const hit = new Set();
   for (let i = 0; i < 40; i++) { tick(w); for (const e of drainEvents(w)) if (e.e === 'dmg' && e.s === ss.id) hit.add(e.u); }
@@ -213,7 +213,7 @@ test('3v3 AI 模拟 6 分钟：无 NaN、无卡住、单帧耗时可接受', () 
       if (t % 300 === 0) {
         for (const u of w.units) {
           assert.ok(Number.isFinite(u.x) && Number.isFinite(u.y) && Number.isFinite(u.hp), 'NaN ' + u.kind);
-          assert.ok(Math.abs(u.x) <= 1900 && Math.abs(u.y) <= 850, 'out of map');
+          assert.ok(Math.abs(u.x) <= LANE.hw && Math.abs(u.y) <= LANE.hh, 'out of map');
           if (u.kind === 'minion') { const p = track.get(u.id); if (p && Math.hypot(p.x - u.x, p.y - u.y) < 2 && u.tg === 0 && u.atkT < 0) stuck++; track.set(u.id, { x: u.x, y: u.y }); }
         }
       }

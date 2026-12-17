@@ -1,7 +1,7 @@
 // 崩塌角斗场 —— 客户端入口：大厅、会话（本地 AI / 在线）、HUD 与覆盖层
 import { createWorld, tick, snapshot, drainEvents, setInput, DT } from '../shared/engine/world.js';
 import { setPrep, pickAugment, rerollAugment, debugResetRound } from '../shared/engine/matchFlow.js';
-import { createAI, aiThink, AI_LEVELS } from '../shared/engine/ai.js';
+import { createAI, aiThink, AI_LEVELS, peakLineup } from '../shared/engine/ai.js';
 import { JUNGLE } from '../shared/config/jungle.js';
 import { resolveStatic } from '../shared/engine/physics.js';
 import { HEROES, HERO_LIST, DEFAULT_HERO } from '../shared/config/heroes/index.js';
@@ -15,7 +15,8 @@ import { Controls } from './controls.js';
 import { Renderer, COLORS } from './render.js';
 import { audio } from './audio.js';
 import { onEvent2, SFX2 } from './fx2.js';
-Object.assign(audio, SFX2);
+import { onEvent3, SFX3, HERO3 } from './fx3.js';
+Object.assign(audio, SFX2, SFX3);
 import { buyItem, sellItem } from '../shared/engine/lane.js';
 import { ITEMS, ITEM_BY_ID, RECOMMENDED, MAX_ITEMS, priceFor, fmtStat } from '../shared/config/items.js';
 import { ECONOMY } from '../shared/config/economy.js';
@@ -50,7 +51,9 @@ class LocalSession {
       const players = Array.from({ length: 6 }, (_, s) => s === 0 ? { name: '你', teamId: 0 } : { name: (s < 3 ? '队友' : '敌方') + ' · AI', teamId: s < 3 ? 0 : 1, isAI: true });
       this.w = createWorld({ seed, mode: '3v3', players });
       // 巅峰：双方所有 AI 都使用巅峰大脑（反应沿用「困难」，不额外强化躲技能）
-      this.ais = [1, 2, 3, 4, 5].map(s => createAI(this.peak ? 'hard' : level, s, seed + 7 * s, { heroId: HERO_LIST[(s + (s < 3 ? 0 : 1)) % HERO_LIST.length].id, peak: this.peak }));
+      // 巅峰：敌方按 1-1-1 阵容（打野 + 前排/辅助 + 输出）组队
+      this.lineupSeed = seed; const foe = this.peak ? peakLineup([], seed % 3) : null;
+      this.ais = [1, 2, 3, 4, 5].map(s => createAI(this.peak ? 'hard' : level, s, seed + 7 * s, { heroId: foe && s >= 3 ? foe[s - 3] : HERO_LIST[(s + (s < 3 ? 0 : 1)) % HERO_LIST.length].id, peak: this.peak }));
       this.ai = this.ais[0];
     } else {
       this.w = createWorld({ seed, bestOf, players: [{ name: '你' }, { name: 'AI · ' + AI_LEVELS[level].name, isAI: true }] });
@@ -74,7 +77,8 @@ class LocalSession {
   prep(passiveId, ready, spellId, heroId) {
     setPrep(this.w, 0, { heroId: heroId || DEFAULT_HERO, passiveId, spellId, ready });
     if (this.lane) {                       // 队友 AI：与你的英雄互补
-      const others = HERO_LIST.map(h => h.id).filter(id => id !== this.w.players[0].heroId);
+      const mine = this.w.players[0].heroId;
+      const others = this.peak ? peakLineup([mine], this.lineupSeed % 3).filter(id => id !== mine) : HERO_LIST.map(h => h.id).filter(id => id !== mine);
       [1, 2].forEach((s, i) => { if (this.w.players[s].heroId !== others[i]) setPrep(this.w, s, { heroId: others[i] }); });
     }
     this.refresh();
@@ -290,7 +294,7 @@ function sfxFor(e, v, s) {
     case 'cast': {
       const cu = v.u.find(x => x.id === e.u);
       if (cu && cu.h === 'shengshe') { if (e.slot === 's1') audio.sfx('aegis', 0, mineId(e.u)); else if (e.slot === 's3') audio.sfx('beamCharge', 0, mineId(e.u)); break; }
-      if (cu && (cu.h === 'yesuo' || cu.h === 'panyue')) break;
+      if (cu && (cu.h === 'yesuo' || cu.h === 'panyue' || HERO3.has(cu.h))) break;
       if (cu && cu.h === 'tuntian') { if (e.slot === 's1') audio.sfx('ttCharge', 0, mineId(e.u)); else if (e.slot === 's3') audio.sfx('flame', 0, mineId(e.u)); break; }
       if (e.slot === 's2') audio.sfx('stance', 0, mineId(e.u)); else if (e.slot === 's3') audio.sfx('charge', 0, mineId(e.u)); break;
     }
@@ -346,6 +350,7 @@ function handleEvents(v, evs) {
   for (const e of evs) {
     sfxFor(e, v, s);
     onEvent2(rnd, e, v, s, audio);
+    onEvent3(rnd, e, v, s, audio);
     switch (e.e) {
       case 'dmg': {
         const jitter = (Math.random() - 0.5) * 24;
@@ -639,6 +644,7 @@ function updateOverlay(v) {
         <div class="hero-card">
           <div class="hero-top">${ICONS['hero_' + hero.id] ? '<i class="hero-svg">' + ICONS['hero_' + hero.id] + '</i>' : heroIcon()}<div><b>${hero.name}</b><small>${hero.title} · 生命 ${hero.stats.maxHp} · 移速 ${hero.stats.moveSpeed}</small></div></div>
           <ul class="kit">
+            ${hero.trait && hero.trait.desc ? `<li><em>特性</em><b>${hero.trait.name}</b><span>${hero.trait.desc}</span></li>` : ''}
             <li><em>普攻</em><b>${hero.basic.name}</b><span>${hero.basic.desc}</span></li>
             ${hero.skills.map((k, i) => `<li><em>${['Q', 'E', 'R', 'F'][i]}</em><b>${k.name}</b><span>${k.desc}</span></li>`).join('')}
           </ul>

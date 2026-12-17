@@ -6,13 +6,14 @@ import { MAPS } from '../config/maps.js';
 import { SPELLS } from '../config/spells.js';
 import { JUNGLE } from '../config/jungle.js';
 import { stoneOnCC } from './heroes2.js';
+import { hasteOf3 } from './heroes3.js';
 
 /** 控制优先级：P5 净化/不可选中 > P4 霸体 > P3 击退/击飞 > P2 眩晕/牵引 > P1 沉默/定身/缴械 > P0 减速/易伤/持续伤害 */
 export const PRIORITY = {
   untargetable: 5, cleanseGrace: 5, unstoppable: 4, knockback: 3, knockup: 3, stun: 2, pull: 2,
-  silence: 1, root: 1, disarm: 1, slow: 0, amp: 0, dot: 0, haste: 0, frenzy: 0, weakenAura: 0, weakened: 0, sprint: 0, dmgReduce: 0, tenacity: 0, rune: 0, holyMark: 0, dartMark: 0, quakeMark: 0, dragon: 0,
+  silence: 1, root: 1, disarm: 1, slow: 0, amp: 0, dot: 0, haste: 0, frenzy: 0, weakenAura: 0, weakened: 0, sprint: 0, dmgReduce: 0, tenacity: 0, rune: 0, holyMark: 0, dartMark: 0, quakeMark: 0, dragon: 0, redBuff: 0, blueBuff: 0, preyMark: 0, starDust: 0,
 };
-export const NEGATIVE = new Set(['knockback', 'knockup', 'stun', 'pull', 'silence', 'root', 'disarm', 'slow', 'amp', 'dot', 'weakened', 'holyMark', 'dartMark', 'quakeMark']);
+export const NEGATIVE = new Set(['knockback', 'knockup', 'stun', 'pull', 'silence', 'root', 'disarm', 'slow', 'amp', 'dot', 'weakened', 'holyMark', 'dartMark', 'quakeMark', 'preyMark', 'starDust']);
 export const HARD_CC = new Set(['knockback', 'knockup', 'stun', 'pull']);
 export const BLOCKED_BY_UNSTOPPABLE = new Set(['knockback', 'knockup', 'stun', 'pull', 'silence', 'root', 'disarm']);
 const TENACITY_TYPES = new Set(['stun', 'silence', 'root', 'disarm', 'slow', 'knockup']);
@@ -190,6 +191,7 @@ export function recompute(w, u) {
   if (hasAug(u, 'agility')) haste += AUGMENT_BY_ID.agility.speed;
   if (hasAug(u, 'fleetfoot')) haste += AUGMENT_BY_ID.fleetfoot.speed;
   if (u.istat) { haste += u.istat.ms; tenacity += u.istat.ten; }       // 3v3 装备
+  haste += hasteOf3(u);                                              // 霜牙：狩猎印记
   if (u.invuln) untargetable = true;                                 // 受保护的建筑
   if (u.passiveId === 'windMomentum' && u.windStacks > 0) {
     const p = HEROES[u.heroId].passives.find(x => x.id === 'windMomentum');

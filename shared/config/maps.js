@@ -33,30 +33,47 @@ export const MAPS = {
   },
 };
 
-// 3v3「双线战场」：矩形地图，上下两条兵线，中间为野区岩壁（由圆形岩柱拼成，沿用扫掠碰撞/撞墙判定）
+// 3v3「双线战场」v1.11：5000 × 2400 矩形地图。上下两条兵线（laneY ±880），中间约 1240px 野区：
+// 岩壁（圆形岩柱拼接，沿用扫掠碰撞 / 撞墙判定）划分上半野区、下半野区、中轴河道与半包围龙王巢穴（左右两侧留入口）
 const wall = (x0, y0, x1, y1, r) => {
   const n = Math.max(1, Math.round(Math.hypot(x1 - x0, y1 - y0) / (r * 1.1)));
   return Array.from({ length: n + 1 }, (_, i) => ({ x: Math.round(x0 + (x1 - x0) * i / n), y: Math.round(y0 + (y1 - y0) * i / n), r }));
 };
+const arc = (R, a0, a1, r) => {   // 以 (0,0) 为圆心的弧形岩壁（角度：度）
+  const n = Math.max(1, Math.round(R * Math.abs(a1 - a0) * Math.PI / 180 / (r * 1.1)));
+  return Array.from({ length: n + 1 }, (_, i) => { const a = (a0 + (a1 - a0) * i / n) * Math.PI / 180; return { x: Math.round(Math.cos(a) * R), y: Math.round(Math.sin(a) * R), r }; });
+};
 const mirror = ps => ps.flatMap(p => [p, { x: -p.x, y: p.y, r: p.r }, { x: p.x, y: -p.y, r: p.r }, { x: -p.x, y: -p.y, r: p.r }]);
+const mirrorX = ps => ps.flatMap(p => [p, { x: -p.x, y: p.y, r: p.r }]);
+const mirrorY = ps => ps.flatMap(p => [p, { x: p.x, y: -p.y, r: p.r }]);
+export const TWIN = {
+  hw: 2500, hh: 1200, laneY: 880,
+  jungleWallY: 620,            // 野区与兵线之间的岩壁（野区纵向 1240）
+  baseWallX: 1780,             // 基地侧墙
+  nestR: 300,                  // 龙王巢穴半包围弧墙半径（左右两侧开口）
+  riverHalfW: 280,             // 中轴河道半宽（兵线岩壁在此处断开，形成河道口）
+};
 MAPS.twinLanes = {
   id: 'twinLanes',
+  twin: TWIN,
   name: '双线战场',
-  rect: { hw: 1900, hh: 850 },       // 矩形外墙：x ∈ [-1900, 1900]，y ∈ [-850, 850]
-  radius: 2200,                      // 兼容圆形判定（大于半对角线，实际边界由 rect 约束）
+  rect: { hw: TWIN.hw, hh: TWIN.hh },   // 矩形外墙：x ∈ [-2500, 2500]，y ∈ [-1200, 1200]
+  radius: 2900,                      // 兼容圆形判定（大于半对角线，实际边界由 rect 约束）
   center: { x: 0, y: 0 },
-  spawns: [{ x: -1740, y: 0 }, { x: 1740, y: 0 }],
+  spawns: [{ x: -2300, y: 0 }, { x: 2300, y: 0 }],
   spawnSpacing: 80,
   pillars: [
-    ...mirror(wall(380, 330, 950, 330, 48)),          // 野区与兵线之间的岩壁
-    ...mirror(wall(1340, 160, 1340, 330, 48)),        // 基地侧墙（中间留入口）
-    { x: -650, y: 0, r: 70 },                      // 中央 (0,0) 为龙王巢穴
-    { x: 650, y: 0, r: 70 },
-    ...mirror([{ x: 330, y: 160, r: 44 }]),
-    { x: 0, y: -790, r: 50 }, { x: 0, y: 790, r: 50 },
+    ...mirror(wall(TWIN.riverHalfW, TWIN.jungleWallY, 720, TWIN.jungleWallY, 48)),     // 兵线岩壁（河道口 | 野区入口 720~1040 | 基地）
+    ...mirror(wall(1040, TWIN.jungleWallY, TWIN.baseWallX, TWIN.jungleWallY, 48)),
+    ...mirror(wall(TWIN.baseWallX, 270, TWIN.baseWallX, TWIN.jungleWallY - 50, 48)),   // 基地侧墙（中间留入口）
+    ...mirrorX(wall(1500, 0, 900, 0, 46)),                                              // 上 / 下半野区分隔岩壁
+    ...mirrorY(arc(TWIN.nestR, 38, 142, 40)),                                           // 龙王巢穴：上下弧墙，左右开口
+    ...mirrorX([{ x: 700, y: 0, r: 62 }]),                                              // 巢穴入口前的掩体
+    ...mirror([{ x: 560, y: 470, r: 40 }, { x: 1290, y: 470, r: 42 }]),                 // 野区掩体
+    { x: 0, y: -1110, r: 50 }, { x: 0, y: 1110, r: 50 },
   ],
   wallSlamMinSpeed: 350,
-  shrink: [{ from: 0, to: 1e9, r0: 2200, r1: 2200, dps: 0 }],   // 无缩圈
+  shrink: [{ from: 0, to: 1e9, r0: 2900, r1: 2900, dps: 0 }],   // 无缩圈
   zoneTickInterval: 0.5,
   rune: { name: '锋芒符文', spawnAt: 1e9, x: 0, y: 0, pickupRadius: 40, duration: 8, dmgBonus: 0.15, speedBonus: 0.12 },
 };

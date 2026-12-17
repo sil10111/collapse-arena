@@ -27,6 +27,9 @@ export const RECOMMENDED = {
   shengshe: ['infernoStaff', 'emberClaw', 'swiftTreads', 'guardianPlate'],
   yesuo: ['bloodBlade', 'swiftTreads', 'emberClaw', 'guardianPlate'],
   panyue: ['guardianPlate', 'swiftTreads', 'bloodBlade', 'emberClaw'],
+  shuangya: ['bloodBlade', 'swiftTreads', 'emberClaw', 'guardianPlate'],
+  xinglv: ['infernoStaff', 'swiftTreads', 'guardianPlate', 'emberClaw'],
+  lingxi: ['guardianPlate', 'swiftTreads', 'infernoStaff', 'emberClaw'],
 };
 /** 汇总装备属性（派生值：每次从零计算） */
 export function itemStats(ids) {

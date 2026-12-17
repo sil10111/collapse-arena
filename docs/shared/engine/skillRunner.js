@@ -11,6 +11,7 @@ import { startRecall } from './lane.js';
 import { neutralHit } from './jungle.js';
 import { JUNGLE } from '../config/jungle.js';
 import { HERO2_KINDS, startHero2, updateCast2, stepDart, dartJump, ramSweep, skyLand, ramSlamExtra, tickHero2, afterimageBonus, consumeAfterimage } from './heroes2.js';
+import { HERO3_KINDS, BASIC3, PROJ3, startHero3, updateCast3, pounceSweep, pounceLand, basicBonus3, basicAfter3, basicCdMult3, dmgMult3, onKill3, fireBasic3, stepProj3, tickHero3 } from './heroes3.js';
 import { isRefineFull, refineTick, releaseBlast, cancelCharge, launchTongue, stepTongue, doSpit, flameTick, flameSteer, cleanupUnit, isSwallowed } from './tuntian.js';
 
 export const SLOTS = ['basic', 's1', 's2', 's3', 'sp'];
@@ -91,7 +92,8 @@ export function cooldownFor(u, slot, sk) {
   if (slot === 's2') cd = Math.max(0.5, cd - augVal(u, 'stanceMaster', 'cdReduce') - augVal(u, 'nimbleTongue', 'cdReduce'));
   if (slot === 's3') cd = Math.max(0.5, cd - augVal(u, 'beamMaster', 'cdReduce'));
   if (slot === 'basic' && u.aegis) cd /= 1 + heroOf(u).skills[0].atkSpeed;
-  if (slot === 'basic' && u.istat && u.istat.as) cd /= 1 + u.istat.as;           // 装备攻速     // 圣盾未破：攻速 +35%
+  if (slot === 'basic' && u.istat && u.istat.as) cd /= 1 + u.istat.as;
+  if (slot === 'basic') cd *= basicCdMult3(u);                                    // 噬血利爪：低血攻速           // 装备攻速     // 圣盾未破：攻速 +35%
   return cd;
 }
 
@@ -116,7 +118,7 @@ export function tryStart(w, u, slot, ax, ay, ph) {
   if (sk.kind === 'flameBreath' && !(u.resource >= sk.cost - 1e-6)) return false;   // 炼化不足 1 格
   let dir = norm(ax, ay);
   if (dir.d === 0) {
-    const t = autoTarget(w, u, slot === 'basic' ? (sk.kind === 'lightArrow' ? reachOf(u) : 420) : (sk.kind === 'holyBeam' ? sk.length : 720));
+    const t = autoTarget(w, u, slot === 'basic' ? (sk.kind === 'lightArrow' ? reachOf(u) : BASIC3.has(sk.kind) ? sk.range : 420) : (sk.kind === 'holyBeam' ? sk.length : 720));
     if (t) dir = norm(t.x - u.x, t.y - u.y);
     if (dir.d === 0) dir = { x: Math.cos(u.facing), y: Math.sin(u.facing) };
   }
@@ -124,6 +126,7 @@ export function tryStart(w, u, slot, ax, ay, ph) {
   const cd = cooldownFor(u, slot, sk);
   const kind = slot === 'basic' ? 'basic' : sk.kind;
   if (HERO2_KINDS.has(kind)) return startHero2(w, u, slot, sk, dir, ax, ay, cd);
+  if (HERO3_KINDS.has(kind)) return startHero3(w, u, slot, sk, dir, ax, ay, cd);
   if (kind !== 'chargeBlast') { u.cds[slot] = w.debug.infiniteCd ? 0 : cd; }   // 蓄力技能在松手时进入冷却
   u.cdMax[slot] = cd;
   if (kind === 'chargeBlast') {
@@ -162,12 +165,14 @@ export function tickUnitTimers(w, u, dt) {
   if (hasAug(u, 'desperate') && u.hp / u.maxHp < AUGMENT_BY_ID.desperate.hpThreshold) rate = 1 / (1 - AUGMENT_BY_ID.desperate.cdr);
   if (hasAug(u, 'quickCast')) rate *= 1 + AUGMENT_BY_ID.quickCast.rate;
   if (u.istat && u.istat.cdr) rate *= 1 + u.istat.cdr;                    // 装备技能急速
+  if (u.statuses.some(s => s.type === 'blueBuff')) rate *= 1 + JUNGLE.buffs.blueBuff.haste;   // 秘法共鸣：技能急速
   const fr = u.statuses.some(s => s.type === 'frenzy') ? 1 + SPELLS.frenzy.haste : 1;   // 狂暴：冷却加速
   for (const s of SLOTS) {
     if (s === 'basic') u.cds[s] = Math.max(0, u.cds[s] - dt * fr);
     else u.cds[s] = Math.max(0, u.cds[s] - dt * rate * fr);
   }
   if (u.heroId === 'yesuo' || u.heroId === 'panyue') tickHero2(w, u, dt, rate * fr, u.heroId === 'yesuo' ? cooldownFor(u, 's1', skillOf(u, 's1')) : 0);
+  tickHero3(w, u);
   refineTick(w, u, dt);
   aegisTick(w, u, dt);
   if (u.combo.timer > 0) { u.combo.timer -= dt; if (u.combo.timer <= 0) { u.combo.timer = 0; u.combo.idx = 0; } }
@@ -192,7 +197,7 @@ export function updateCasts(w) {
     if (u.dead || !u.cast) continue;
     const c = u.cast, f = u.flags;
     const sk = skillOf(u, c.slot);
-    const interrupted = f.stunned || (c.slot === 'basic' ? f.disarmed : (f.silenced || ((c.kind === 'dashStrike' || c.kind === 'leap' || c.kind === 'groundRam' || c.kind === 'skyfall' || c.kind === 'shuttle') && f.rooted)));
+    const interrupted = f.stunned || (c.slot === 'basic' ? f.disarmed : (f.silenced || ((c.kind === 'dashStrike' || c.kind === 'leap' || c.kind === 'groundRam' || c.kind === 'skyfall' || c.kind === 'shuttle' || c.kind === 'pounce') && f.rooted)));
     if (interrupted) {
       if (c.phase === 'windup') { u.cds[c.slot] = 0; if (c.kind === 'shuttle') { u.charges++; u.lockT = 0; } }            // 前摇被打断：冷却回滚
       if (c.kind === 'chargeBlast') u.cds[c.slot] = Math.min(u.cds[c.slot], 1);
@@ -248,7 +253,7 @@ export function updateCasts(w) {
         if (u.cast === c && c.t >= sk.dur - 1e-9) { u.cast = null; emit(w, { e: 'flameEnd', u: u.id }); }
         break;
       }
-      default: if (!updateCast2(w, u, c, sk)) u.cast = null;
+      default: if (!updateCast2(w, u, c, sk) && !updateCast3(w, u, c, sk)) u.cast = null;
     }
   }
 }
@@ -270,6 +275,7 @@ function coneTargets(w, u, ax, ay, range, coneDeg) {
 function doBasicHit(w, u, c) {
   const b = heroOf(u).basic;
   if (b.kind === 'lightArrow') { fireArrow(w, u, c); return; }
+  if (BASIC3.has(b.kind)) { fireBasic3(w, u, c); return; }
   const nh = b.hits.length, idx = u.combo.idx % nh, last = idx === nh - 1;
   const pas = passiveOf(u);
   const range = b.range + (stillWaterShielded(u) ? pas.rangeBonus : 0) + augVal(u, 'bladeDance', 'rangeBonus');
@@ -279,7 +285,8 @@ function doBasicHit(w, u, c) {
   const targets = coneTargets(w, u, c.ax, c.ay, range, b.coneDeg);
   emit(w, { e: 'swing', u: u.id, cb: idx, ax: round2(c.ax), ay: round2(c.ay), r: range, n: targets.length });
   for (const t of targets) {
-    dealDamage(w, u, t, dmg + aiBonus, 'phys', { kind: 'basic', combo: idx });
+    const dealt = dealDamage(w, u, t, dmg + aiBonus + basicBonus3(w, u, t), 'phys', { kind: 'basic', combo: idx });
+    basicAfter3(w, u, t, dealt);
     if (last && b.thirdShadow && !t.dead) dealDamage(w, u, t, b.thirdShadow, 'magic', { kind: 'basic', combo: idx });
     if (last && b.thirdSlowPct) applyStatus(w, t, { type: 'slow', key: 'slow_basic3', pct: b.thirdSlowPct, dur: b.thirdSlowDur, src: u.id });
     if (u.nextBasicSlow) {
@@ -331,6 +338,7 @@ function damageMultOf(w, src, t) {
   if (src.statuses.some(s => s.type === 'frenzy')) m += SPELLS.frenzy.dmg;
   if (src.statuses.some(s => s.type === 'rune')) m += w.map.rune.dmgBonus;
   if (src.statuses.some(s => s.type === 'dragon')) m += JUNGLE.dragon.reward.dmg;
+  m += dmgMult3(src, t);                                                       // 霜牙：对野怪 / 狩猎印记
   if (hasAug(src, 'fullPower') && isRefineFull(src)) m += AUGMENT_BY_ID.fullPower.dmg;
   if (hasAug(src, 'honedEdge')) m += AUGMENT_BY_ID.honedEdge.dmg;
   if (hasAug(src, 'collapseAdapt') && Math.abs(Math.hypot(src.x, src.y) - w.match.zoneR) <= AUGMENT_BY_ID.collapseAdapt.edgeDist) m += AUGMENT_BY_ID.collapseAdapt.dmg;
@@ -389,6 +397,11 @@ export function dealDamage(w, src, t, base, type, opt = {}) {
   if (!t.npc || (src && !src.npc)) emit(w, { e: 'dmg', u: t.id, s: src ? src.id : 0, a: Math.round(amt), ab: Math.round(absorbed), k, x: Math.round(t.x), y: Math.round(t.y) });   // 小兵/塔之间的伤害不广播
   if (t.hp <= 1e-6) { kill(w, t, src); return amt; }
   if (t.istat && t.istat.guard && t.hp < t.maxHp * 0.3 && !(w.time - (t.guardAt ?? -99) < 30)) { t.guardAt = w.time; addShield(w, t, t.istat.guard, 3, 'itemGuard'); }
+  if (src && opt.kind === 'basic' && !t.structure && src.statuses && src.statuses.some(s => s.type === 'redBuff')) {   // 猩红灼烧（红 BUFF）
+    const B = JUNGLE.buffs.redBuff;
+    applyStatus(w, t, { type: 'dot', key: 'redBurn', pct: B.burnDps, dur: B.burnDur, src: src.id, quiet: true });
+    applyStatus(w, t, { type: 'slow', key: 'slow_red', pct: B.slowPct, dur: B.slowDur, src: src.id, quiet: true });
+  }
   if (src && src.istat && src.istat.burn && opt.kind === 'basic') applyStatus(w, t, { type: 'dot', key: 'itemBurn', pct: src.istat.burn, dur: 2, src: src.id, quiet: true });
   if (src && src.teamId !== t.teamId && t.cast && t.cast.kind === 'counterStance' && !t.cast.countered && opt.kind !== 'zone' && opt.kind !== 'dot') {
     w.pending.push({ type: 'counter', uid: t.id, src: src.id });
@@ -404,12 +417,14 @@ function kill(w, t, src) {
   recompute(w, t);
   if (t.npc) emit(w, { e: 'ndeath', k: t.mt || t.kind, tm: t.teamId, x: Math.round(t.x), y: Math.round(t.y) });
   else emit(w, { e: 'death', u: t.id, s: src ? src.id : 0, x: Math.round(t.x), y: Math.round(t.y) });
+  onKill3(w, t, src);
   if (w.fx.onKill) w.fx.onKill(w, t, src);
 }
 
 /** S1 突进路径命中 */
 export function dashSweep(w, u, x0, y0, x1, y1, d) {
   if (d.ram) { ramSweep(w, u, x0, y0, x1, y1, d); return; }
+  if (d.pounce) { pounceSweep(w, u, x0, y0, x1, y1, d); return; }
   const c = d.cast;
   if (!c) return;
   const sk = skillOf(u, 's1');
@@ -428,6 +443,7 @@ export function dashSweep(w, u, x0, y0, x1, y1, d) {
 export function onDashEnd(w, u, interrupted, d) {
   if (d.kind === 'leap' && u.cast && u.cast === d.cast) u.cast = null;
   if (d.sky) skyLand(w, u, d);
+  if (d.pounce) pounceLand(w, u, d);
   if (d.kind === 's1') {
     if (u.cast && u.cast === d.cast) u.cast = null;
     if (!interrupted && hasAug(u, 'blinkStep')) {
@@ -458,6 +474,7 @@ export function updateProjectiles(w) {
   const keep = [];
   for (const p of w.projectiles) {
     if (p.kind === 'dart') { if (stepDart(w, p)) keep.push(p); continue; }
+    if (PROJ3.has(p.kind)) { if (stepProj3(w, p)) keep.push(p); continue; }
     if (p.kind === 'tongue') { if (stepTongue(w, p)) keep.push(p); continue; }
     if (p.kind === 'arrow' || p.kind === 'shard' || p.kind === 'sigil') { if (stepLight(w, p)) keep.push(p); continue; }
     const owner = getUnit(w, p.owner);

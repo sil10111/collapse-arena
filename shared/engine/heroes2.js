@@ -3,6 +3,7 @@ import { DT, emit, norm, angleDiff, segPointDist, enemiesOf, getUnit, clamp } fr
 import { applyStatus, addShield, removeStatusKey, recompute } from './statusSystem.js';
 import { resolveStatic, inBounds, sweepMove } from './physics.js';
 import { HEROES } from '../config/heroes/index.js';
+import { ZONE3, updateZone3 } from './heroes3.js';
 
 export const HERO2_KINDS = new Set(['shuttle', 'shadowDart', 'abyss', 'groundRam', 'quakeSlam', 'skyfall']);
 const SK = (h, slot) => HEROES[h].skills.find(s => s.slot === slot);
@@ -315,6 +316,7 @@ export function updateZones(w) {
   for (const z of w.zones) {
     z.t += DT;
     const owner = getUnit(w, z.owner);
+    if (ZONE3.has(z.k)) { if (!z.gone) updateZone3(w, z, owner); if (z.t < z.dur - 1e-9 && !z.gone) keep.push(z); continue; }
     const inside = owner ? foes(w, owner).filter(t => Math.hypot(t.x - z.x, t.y - z.y) <= z.r + t.radius * 0.5) : [];
     if (z.k === 'pool') {
       const sk = SK('yesuo', 's1');
@@ -352,6 +354,6 @@ export function updateZones(w) {
     }
     if (z.t < z.dur - 1e-9) keep.push(z);
   }
-  w.zones = keep;
+  w.zones = keep.filter(z => !z.gone);
 }
 export const zoneSnap = w => (w.zones || []).map(z => [z.id, z.k, z.team, R(z.x), R(z.y), z.r, r2(z.t), z.dur]);

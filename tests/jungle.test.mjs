@@ -21,7 +21,7 @@ const mobs = w => w.units.filter(u => u.kind === 'monster' && !u.dead);
 const dragon = w => w.units.find(u => u.kind === 'dragon' && !u.dead);
 const jump = (w, t) => { w.match.roundTicks = Math.round(t * 30) - 1; w.match.nextWave = t + 1000; tick(w); };
 
-test('野区：45 秒刷新 4 个营地，快照带计时与小地图编码', () => {
+test('野区：20 秒刷新 10 个营地（每边 4 组 + 河蟹 ×2），快照带计时与小地图编码', () => {
   const w = lane();
   assert.equal(mobs(w).length, 0);
   assert.ok(snapshot(w).jg.c.every(x => x > 0));
@@ -30,7 +30,8 @@ test('野区：45 秒刷新 4 个营地，快照带计时与小地图编码', ()
   assert.equal(mobs(w).length, n);
   const s = snapshot(w);
   assert.ok(s.jg.c.every(x => x === 0));
-  assert.ok(s.n.some(x => x[1] >= 5 && x[1] <= 7 && x[2] === 2));
+  assert.ok(s.n.some(x => x[1] >= 5 && x[1] !== 8 && x[2] === 2));
+  assert.equal(CAMPS.length, 10);
   assert.ok(drainEvents(w).some(e => e.e === 'campSpawn'));
 });
 
@@ -50,7 +51,7 @@ test('野区：拉出范围后脱战回家并回满血', () => {
 test('野区：击杀给金币 / 经验，清空后按计时重生', () => {
   const w = lane(); jump(w, JUNGLE.firstSpawn); drainEvents(w);
   const p = w.players[0], hero = heroUnitOf(w, 0), g0 = p.gold, x0 = p.xp;
-  const camp = CAMPS.findIndex(c => c.side === 0);
+  const camp = CAMPS.findIndex(c => c.side === 0 && c.mobs.length >= 2);
   const ms = mobs(w).filter(u => u.camp === camp);
   assert.ok(ms.length >= 2);
   for (const m of ms) { hero.x = m.x - 60; hero.y = m.y; dealDamage(w, hero, m, 99999, 'true', {}); }
@@ -58,7 +59,7 @@ test('野区：击杀给金币 / 经验，清空后按计时重生', () => {
   assert.ok(p.gold - g0 >= ms.reduce((s, m) => s + JUNGLE.monsters[m.mt].gold, 0) - 1, 'gold');
   assert.ok(p.xp > x0 || p.lv > 1, 'xp');
   assert.ok(snapshot(w).jg.c[camp] > 0, 'camp cleared timer');
-  jump(w, w.match.roundTime + JUNGLE.respawn + 1);
+  jump(w, w.match.roundTime + CAMPS[camp].respawn + 1);
   assert.equal(snapshot(w).jg.c[camp], 0);
   assert.equal(mobs(w).filter(u => u.camp === camp).length, ms.length);
 });

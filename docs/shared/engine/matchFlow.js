@@ -68,6 +68,7 @@ export function createUnit(w, p, spawn) {
     resist: h.stats.resist || 0, aegis: null, holyHits: {},
     resource: h.refine ? h.refine.start : 0, devouredById: 0, devouredTargetId: 0, devourT: 0, digestT: 0, spitFlight: null, latch: null,
     charges: h.skills[0].charges || 0, chargeT: 0, lockT: 0, dart: null, afterUntil: -1, lastHeroDmgAt: w.time, stoneIcd: -99,
+    hunt: 0, link: null, surgeUntil: -1,
   };
   recompute(w, u);
   if (hasAug(u, 'barrier')) addShield(w, u, AUGMENT_BY_ID.barrier.shield, AUGMENT_BY_ID.barrier.shieldDur, 'barrier');

@@ -136,6 +136,13 @@ function moveDash(w, u) {
     if (u.dash === d && d.remaining <= 0.01) { u.dash = null; w.fx.onDashEnd(w, u, false, d); }
     return;
   }
+  if (d.ghost) {                                   // 霜牙掠影扑杀：穿越岩壁 / 石柱（落点由 onDashEnd 修正）
+    u.x += d.dirX * step; u.y += d.dirY * step; d.remaining -= step;
+    if (!inBounds(w.map, u.x, u.y, u.radius)) { u.x -= d.dirX * step; u.y -= d.dirY * step; d.remaining = 0; }
+    if (d.sweep) w.fx.dashSweep(w, u, x0, y0, u.x, u.y, d);
+    if (u.dash === d && d.remaining <= 0.01) { u.dash = null; w.fx.onDashEnd(w, u, false, d); }
+    return;
+  }
   const r = sweepMove(w.map, u, d.dirX * step, d.dirY * step, true);
   d.remaining -= step;
   if (d.sweep) w.fx.dashSweep(w, u, x0, y0, u.x, u.y, d);
@@ -159,7 +166,7 @@ export function separateUnits(w) {
   for (let i = 0; i < us.length; i++) {
     for (let j = i + 1; j < us.length; j++) {
       const a = us[i], b = us[j];
-      if (a.dead || b.dead || a.devouredById || b.devouredById || a.spitFlight || b.spitFlight || (a.fixed && b.fixed)) continue;
+      if (a.dead || b.dead || a.devouredById || b.devouredById || a.spitFlight || b.spitFlight || (a.fixed && b.fixed) || a.returning || b.returning) continue;   // 脱战回家的野怪穿过单位
       const dx = b.x - a.x, dy = b.y - a.y;
       const min = a.radius + b.radius;
       if (dx > min || dx < -min || dy > min || dy < -min) continue;
