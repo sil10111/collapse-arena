@@ -118,8 +118,8 @@ test('断风强化：折跃 / 疾刃 / 灵动 / 余震', () => {
   const aug = a => setup({ augs: [a, []] });
   let s = aug(['swiftBlade']); place(s.a, -300, 0); place(s.b, 600, 0); act(s.w, s.a, 'basic', 1, 0); run(s.w, 2);
   assert.ok(near(s.a.cdMax.basic, 0.62 * 0.85, 1e-6));
-  s = aug(['agility']); assert.ok(near(s.a.flags.moveSpeed, 325 * 1.08, 1e-6)); place(s.a, -300, 0); place(s.b, 600, 0); act(s.w, s.a, 's1', 1, 0); run(s.w, 2);
-  assert.ok(near(s.a.cdMax.s1, 4.5, 1e-6));
+  s = aug(['agility']); assert.ok(near(s.a.flags.moveSpeed, 330 * 1.08, 1e-6)); place(s.a, -300, 0); place(s.b, 600, 0); act(s.w, s.a, 's1', 1, 0); run(s.w, 2);
+  assert.ok(near(s.a.cdMax.s1, 4.0, 1e-6));
   s = aug(['blinkStep']); place(s.a, -300, 0); place(s.b, 600, 300); act(s.w, s.a, 's1', 1, 0); run(s.w, 25);
   assert.ok(s.a.statuses.some(x => x.key === 'blink') && s.a.nextBasicSlow);
   for (const augs of [[], ['aftershock']]) {
@@ -137,12 +137,12 @@ test('断风强化：剑气纵横 / 架势精通 / 追猎突刺 / 剑舞凌厉',
   assert.equal(s.w.projectiles.find(p => p.kind === 'wave').range, 620);
   run(s.w, 40); assert.ok(s.b.statuses.some(x => x.key === 'shred' && near(x.pct, 0.28, 1e-9)));
   s = setup({ augs: [['stanceMaster'], []] }); place(s.a, 0, 0); place(s.b, 150, 0, Math.PI); act(s.w, s.a, 's2'); run(s.w, 3);
-  assert.ok(near(s.a.cdMax.s2, 6.5, 1e-9)); dealDamage(s.w, s.b, s.a, 10, 'phys'); run(s.w, 3);
-  assert.equal(dmgOn(s.w, s.b)[0].a, 180);
+  assert.ok(near(s.a.cdMax.s2, 5.7, 1e-9)); dealDamage(s.w, s.b, s.a, 10, 'phys'); run(s.w, 3);
+  assert.equal(dmgOn(s.w, s.b)[0].a, 200);
   const [n, y] = pair('thrustHunter', 'duanfeng', t => { place(t.a, -300, 0); place(t.b, -100, 0); t.b.hp = t.b.maxHp = 5000; act(t.w, t.a, 's1', 1, 0); run(t.w, 30); return dmgOn(t.w, t.b)[0].a; });
-  assert.equal(n, 115); assert.equal(y, Math.round(115 * 1.35));
+  assert.equal(n, 130); assert.equal(y, Math.round(130 * 1.35));
   const [n2, y2] = pair('bladeDance', 'duanfeng', t => { place(t.a, -300, 0); place(t.b, -300 + 150 + 24, 0); act(t.w, t.a, 'basic', 1, 0); run(t.w, 12); return dmgOn(t.w, t.b).length ? dmgOn(t.w, t.b)[0].a : 0; });
-  assert.equal(n2, 0, '距离 150 外未命中'); assert.equal(y2, Math.round(68 * 1.12));
+  assert.equal(n2, 0, '距离 150 外未命中'); assert.equal(y2, Math.round(74 * 1.12));
 });
 
 // ---------------- 吞天之兽 ----------------

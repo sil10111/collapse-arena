@@ -8,7 +8,7 @@ test('眩晕：派生标记全部关闭，到期后完全恢复（无卡死）',
   applyStatus(w, b, { type: 'stun', dur: 1 });
   assert.equal(b.flags.canMove, false); assert.equal(b.flags.canCast, false); assert.equal(b.flags.canAttack, false); assert.equal(b.flags.canDash, false);
   run(w, 31);
-  assert.equal(b.flags.canMove, true); assert.equal(b.flags.canCast, true); assert.equal(b.flags.canAttack, true); assert.equal(b.flags.moveSpeed, 325);
+  assert.equal(b.flags.canMove, true); assert.equal(b.flags.canCast, true); assert.equal(b.flags.canAttack, true); assert.equal(b.flags.moveSpeed, 330);
 });
 
 test('沉默/定身/缴械 只关闭对应能力', () => {
@@ -27,13 +27,13 @@ test('减速只取最高值，且不低于 120 移速', () => {
   const { w, b } = duel();
   applyStatus(w, b, { type: 'slow', key: 'a', pct: 0.2, dur: 2 });
   applyStatus(w, b, { type: 'slow', key: 'b', pct: 0.3, dur: 1 });
-  assert.ok(Math.abs(b.flags.moveSpeed - 325 * 0.7) < 1e-6);
+  assert.ok(Math.abs(b.flags.moveSpeed - 330 * 0.7) < 1e-6);
   applyStatus(w, b, { type: 'slow', key: 'c', pct: 0.9, dur: 0.5 });
   assert.equal(b.flags.moveSpeed, CC_RULES.minSlowSpeed);
   run(w, 20); // c 过期
-  assert.ok(Math.abs(b.flags.moveSpeed - 325 * 0.7) < 1e-6);
+  assert.ok(Math.abs(b.flags.moveSpeed - 330 * 0.7) < 1e-6);
   run(w, 20); // b 过期
-  assert.ok(Math.abs(b.flags.moveSpeed - 325 * 0.8) < 1e-6);
+  assert.ok(Math.abs(b.flags.moveSpeed - 330 * 0.8) < 1e-6);
 });
 
 test('霸体免疫控制与击退，但减速仍生效', () => {
@@ -83,5 +83,5 @@ test('大量重叠状态全部到期后，标记与基础值一致', () => {
   run(w, 120);
   assert.equal(b.statuses.length, 0);
   assert.deepEqual([b.flags.canMove, b.flags.canCast, b.flags.canAttack, b.flags.canDash, b.flags.stunned, b.flags.airborne], [true, true, true, true, false, false]);
-  assert.equal(b.flags.damageTakenMult, 1); assert.equal(b.flags.moveSpeed, 325);
+  assert.equal(b.flags.damageTakenMult, 1); assert.equal(b.flags.moveSpeed, 330);
 });

@@ -22,7 +22,7 @@ const act = (w, u, slot, ax = 0, ay = 0) => setInput(w, u.playerSlot, { mx: 0, m
 const idle = (w, u) => setInput(w, u.playerSlot, { mx: 0, my: 0, ax: 0, ay: 0, acts: [] });
 
 test('配置：夜梭 / 磐岳 注册且数值来自配置', () => {
-  assert.equal(YS.stats.maxHp, 900); assert.equal(YS.stats.moveSpeed, 335); assert.deepEqual(YS.basic.hits, [55, 58, 90]);
+  assert.equal(YS.stats.maxHp, 980); assert.equal(YS.stats.moveSpeed, 340); assert.deepEqual(YS.basic.hits, [60, 64, 98]);
   assert.equal(PY.stats.maxHp, 1500); assert.equal(PY.stats.tenacity, 0.15); assert.deepEqual(PY.basic.hits, [70, 95]);
   const { w, a } = setup(); const s = snapshot(w).u[0]; assert.equal(s.h, 'yesuo'); assert.equal(s.ch, 2);
 });

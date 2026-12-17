@@ -88,7 +88,7 @@ test('剑气闪：S3 前摇中闪现 -> 不打断、从新位置沿新方向出�
   run(w, 22);
   const proj = events(w, 'wave'); assert.equal(proj.length, 1);
   const d = events(w, 'dmg').find(e => e.u === b.id);
-  assert.ok(d && d.a === 150, 'hit from redirected wave');
+  assert.ok(d && d.a === 170, 'hit from redirected wave');
   assert.ok(Math.abs(a.x) < 1e-6, 'fired along flash axis');
 });
 
@@ -102,7 +102,7 @@ test('剑气闪：点按闪现（无方向）-> 技能转向对手', () => {
   const red = events(w, 'redirect')[0];
   assert.ok(red.ay > 0.9, 'aimed at opponent below');
   run(w, 25);
-  assert.ok(events(w, 'dmg').some(e => e.u === b.id && e.a === 150));
+  assert.ok(events(w, 'dmg').some(e => e.u === b.id && e.a === 170));
 });
 
 test('突刺闪：S1 前摇中闪现改向，突进从新位置、新方向命中', () => {
@@ -114,7 +114,7 @@ test('突刺闪：S1 前摇中闪现改向，突进从新位置、新方向命�
   assert.ok(Math.abs(a.y - (-50)) < 1e-6);
   assert.equal(events(w, 'interrupt').length, 0);
   run(w, 14);
-  assert.ok(events(w, 'dmg').some(e => e.u === b.id && e.a === 115), 'dash hit');
+  assert.ok(events(w, 'dmg').some(e => e.u === b.id && e.a === 130), 'dash hit');
 });
 
 test('闪现可在 S2 架势与普攻前摇中释放，技能保留', () => {
@@ -135,7 +135,7 @@ test('狂暴：+25% 伤害、+15% 移速、+25% 韧性、20% 吸血、冷却加�
   const { w, a, b } = withSpell('frenzy');
   b.hp = b.maxHp = 99999; a.hp = 500;
   cast(w, a, 'sp'); run(w, 1);
-  assert.ok(Math.abs(a.flags.moveSpeed - 325 * 1.15) < 1e-6);
+  assert.ok(Math.abs(a.flags.moveSpeed - 330 * 1.15) < 1e-6);
   assert.ok(Math.abs(a.flags.tenacity - 0.25) < 1e-9);
   const dealt = w.fx.dealDamage(w, a, b, 100, 'phys');
   assert.ok(Math.abs(dealt - 125) < 1e-6);
@@ -143,7 +143,7 @@ test('狂暴：+25% 伤害、+15% 移速、+25% 韧性、20% 吸血、冷却加�
   a.cds.s3 = 10; run(w, 30);
   assert.ok(Math.abs(a.cds.s3 - (10 - 1.2)) < 0.05, 'cooldown haste 20%');
   run(w, 5.5 * 30);
-  assert.equal(a.flags.moveSpeed, 325);
+  assert.equal(a.flags.moveSpeed, 330);
   assert.ok(Math.abs(w.fx.dealDamage(w, a, b, 100, 'phys') - 100) < 1e-6);
 });
 
@@ -189,11 +189,11 @@ test('净化：P5 解除眩晕/击退/减速/易伤，0.2 秒免控 + 1.2 秒霸
   assert.equal(a.statuses.some(s => ['stun', 'slow', 'amp', 'knockback'].includes(s.type)), false);
   assert.ok(a.flags.unstoppable);
   assert.equal(applyStatus(w, a, { type: 'stun', dur: 1 }), null);
-  assert.ok(Math.abs(a.flags.moveSpeed - 325 * 1.25) < 1e-6);
+  assert.ok(Math.abs(a.flags.moveSpeed - 330 * 1.25) < 1e-6);
   run(w, 1.3 * 30);
   assert.equal(a.flags.unstoppable, false);
   run(w, 0.4 * 30);
-  assert.ok(Math.abs(a.flags.moveSpeed - 325) < 1e-6);
+  assert.ok(Math.abs(a.flags.moveSpeed - 330) < 1e-6);
   assert.ok(applyStatus(w, a, { type: 'stun', dur: 1 }));
 });
 
@@ -201,11 +201,11 @@ test('疾跑：+35% 移速 6 秒，免疫并解除减速', () => {
   const { w, a } = withSpell('sprint');
   applyStatus(w, a, { type: 'slow', pct: 0.4, dur: 3 });
   cast(w, a, 'sp'); run(w, 1);
-  assert.ok(Math.abs(a.flags.moveSpeed - 325 * 1.35) < 1e-6);
+  assert.ok(Math.abs(a.flags.moveSpeed - 330 * 1.35) < 1e-6);
   assert.equal(applyStatus(w, a, { type: 'slow', pct: 0.5, dur: 2 }), null);
   assert.equal(a.flags.slowPct, 0);
   run(w, 6 * 30 + 2);
-  assert.equal(a.flags.moveSpeed, 325);
+  assert.equal(a.flags.moveSpeed, 330);
   assert.ok(applyStatus(w, a, { type: 'slow', pct: 0.5, dur: 2 }));
 });
 
@@ -266,7 +266,7 @@ test('回归 1闪：S1 突进途中闪现 -> 突进保留、改向，沿新方�
   assert.ok(a.dash && a.dash.kind === 's1', 'dash kept'); assert.ok(a.cast && a.cast.kind === 'dashStrike');
   assert.ok(a.dash.dirY > 0.9); noInterrupt(w);
   run(w, 20);
-  assert.ok(events(w, 'dmg').some(e => e.u === b.id && e.a === 115), 'dash hit after flash');
+  assert.ok(events(w, 'dmg').some(e => e.u === b.id && e.a === 130), 'dash hit after flash');
 });
 
 test('回归 1闪：S1 前摇中闪现 -> 不打断', () => {
@@ -276,7 +276,7 @@ test('回归 1闪：S1 前摇中闪现 -> 不打断', () => {
   cast(w, a, 'sp', 0, 1); run(w, 1);
   assert.ok(a.cast && a.cast.kind === 'dashStrike'); noInterrupt(w);
   run(w, 16);
-  assert.ok(events(w, 'dmg').some(e => e.u === b.id && e.a === 115));
+  assert.ok(events(w, 'dmg').some(e => e.u === b.id && e.a === 130));
 });
 
 test('回归 2闪：S2 架势中闪现 -> 架势与霸体保留，剩余时长不变', () => {
@@ -313,7 +313,7 @@ test('回归 3闪：S3 前摇中闪现 -> 不打断，剑气从闪现后位置�
   assert.ok(a.cast && a.cast.kind === 'piercingWave'); noInterrupt(w);
   run(w, 22);
   assert.equal(events(w, 'wave').length, 1);
-  assert.ok(events(w, 'dmg').some(e => e.u === b.id && e.a === 150));
+  assert.ok(events(w, 'dmg').some(e => e.u === b.id && e.a === 170));
 });
 
 test('回归 同帧：技能与闪现同一输入包 -> 两者都不丢（技能先、闪现在后 以及 反序）', () => {

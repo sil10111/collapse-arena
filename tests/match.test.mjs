@@ -37,7 +37,7 @@ test('第 18 秒刷新锋芒符文，拾取获得增益', () => {
   place(a, 0, 0);
   run(w, 1);
   assert.equal(w.match.rune.state, 'taken');
-  assert.ok(Math.abs(a.flags.moveSpeed - 325 * 1.12) < 1e-6);
+  assert.ok(Math.abs(a.flags.moveSpeed - 330 * 1.12) < 1e-6);
 });
 
 function playToEnd(w) {
@@ -106,7 +106,7 @@ test('强化钩子：余震冲击撞墙额外 8% 最大生命伤害与 +0.35 秒
   run(w, 10);
   const d = w.events.filter(e => e.e === 'dmg' && e.u === b.id && e.k === 'slam');
   assert.equal(d.length, 2);
-  assert.equal(Math.round(d[1].a + d[1].ab), Math.round(1150 * 0.08));
+  assert.equal(Math.round(d[1].a + d[1].ab), Math.round(1220 * 0.08));
   const st = b.statuses.find(s => s.type === 'stun');
   assert.ok(Math.abs(st.dur - 1.2 * 0.65) < 1e-6, '眩晕 (0.85+0.35) 经 35% 韧性');
 });
