@@ -13,6 +13,7 @@ import { JUNGLE } from '../config/jungle.js';
 import { JUNGLE5 } from '../config/rift.js';
 import { HERO2_KINDS, startHero2, updateCast2, stepDart, dartJump, ramSweep, skyLand, ramSlamExtra, tickHero2, afterimageBonus, consumeAfterimage } from './heroes2.js';
 import { HERO3_KINDS, BASIC3, PROJ3, startHero3, updateCast3, pounceSweep, pounceLand, basicBonus3, basicAfter3, basicCdMult3, dmgMult3, onKill3, fireBasic3, stepProj3, tickHero3 } from './heroes3.js';
+import { HERO4_KINDS, BASIC4, PROJ4, startHero4, updateCast4, fireBasic4, stepProj4, tickHero4, dashEnd4, hero4CastPassive, projSpeedMult4, onDamaged4, updateHeroes4 } from './heroes4.js';
 import { isRefineFull, refineTick, releaseBlast, cancelCharge, launchTongue, stepTongue, doSpit, flameTick, flameSteer, cleanupUnit, isSwallowed } from './tuntian.js';
 
 export const SLOTS = ['basic', 's1', 's2', 's3', 'sp'];
@@ -128,6 +129,7 @@ export function tryStart(w, u, slot, ax, ay, ph) {
   const kind = slot === 'basic' ? 'basic' : sk.kind;
   if (HERO2_KINDS.has(kind)) return startHero2(w, u, slot, sk, dir, ax, ay, cd);
   if (HERO3_KINDS.has(kind)) return startHero3(w, u, slot, sk, dir, ax, ay, cd);
+  if (HERO4_KINDS.has(kind)) return startHero4(w, u, slot, sk, dir, ax, ay, cd);
   if (kind !== 'chargeBlast') { u.cds[slot] = w.debug.infiniteCd ? 0 : cd; }   // 蓄力技能在松手时进入冷却
   u.cdMax[slot] = cd;
   if (kind === 'chargeBlast') {
@@ -174,6 +176,7 @@ export function tickUnitTimers(w, u, dt) {
   }
   if (u.heroId === 'yesuo' || u.heroId === 'panyue') tickHero2(w, u, dt, rate * fr, u.heroId === 'yesuo' ? cooldownFor(u, 's1', skillOf(u, 's1')) : 0);
   tickHero3(w, u);
+  tickHero4(w, u);
   refineTick(w, u, dt);
   aegisTick(w, u, dt);
   if (u.combo.timer > 0) { u.combo.timer -= dt; if (u.combo.timer <= 0) { u.combo.timer = 0; u.combo.idx = 0; } }
@@ -254,7 +257,7 @@ export function updateCasts(w) {
         if (u.cast === c && c.t >= sk.dur - 1e-9) { u.cast = null; emit(w, { e: 'flameEnd', u: u.id }); }
         break;
       }
-      default: if (!updateCast2(w, u, c, sk) && !updateCast3(w, u, c, sk)) u.cast = null;
+      default: if (!updateCast2(w, u, c, sk) && !updateCast3(w, u, c, sk) && !updateCast4(w, u, c, sk)) u.cast = null;
     }
   }
 }
@@ -277,6 +280,7 @@ function doBasicHit(w, u, c) {
   const b = heroOf(u).basic;
   if (b.kind === 'lightArrow') { fireArrow(w, u, c); return; }
   if (BASIC3.has(b.kind)) { fireBasic3(w, u, c); return; }
+  if (BASIC4.has(b.kind)) { fireBasic4(w, u, c); return; }
   const nh = b.hits.length, idx = u.combo.idx % nh, last = idx === nh - 1;
   const pas = passiveOf(u);
   const range = b.range + (stillWaterShielded(u) ? pas.rangeBonus : 0) + augVal(u, 'bladeDance', 'rangeBonus');
@@ -378,6 +382,7 @@ export function dealDamage(w, src, t, base, type, opt = {}) {
     if (hadStone && !t.shields.some(s => s.src === 'stoneBody')) emit(w, { e: 'rockBreak', u: t.id, x: Math.round(t.x), y: Math.round(t.y) });
   }
   t.hp = Math.max(0, t.hp - amt);
+  onDamaged4(w, t, amt + absorbed, opt);
   t.lastDamagedAt = w.time;
   t.stillArmed = true;
   if (src) src.stats.dmg += amt + absorbed;
@@ -447,6 +452,7 @@ export function onDashEnd(w, u, interrupted, d) {
   if (d.kind === 'leap' && u.cast && u.cast === d.cast) u.cast = null;
   if (d.sky) skyLand(w, u, d);
   if (d.pounce) pounceLand(w, u, d);
+  if (d.glide) { dashEnd4(w, u, d); if (u.cast && u.cast === d.cast) u.cast = null; }
   if (d.kind === 's1') {
     if (u.cast && u.cast === d.cast) u.cast = null;
     if (!interrupted && hasAug(u, 'blinkStep')) {
@@ -478,10 +484,11 @@ export function updateProjectiles(w) {
   for (const p of w.projectiles) {
     if (p.kind === 'dart') { if (stepDart(w, p)) keep.push(p); continue; }
     if (PROJ3.has(p.kind)) { if (stepProj3(w, p)) keep.push(p); continue; }
+    if (PROJ4.has(p.kind)) { if (stepProj4(w, p)) keep.push(p); continue; }
     if (p.kind === 'tongue') { if (stepTongue(w, p)) keep.push(p); continue; }
     if (p.kind === 'arrow' || p.kind === 'shard' || p.kind === 'sigil') { if (stepLight(w, p)) keep.push(p); continue; }
     const owner = getUnit(w, p.owner);
-    const step = p.speed * DT;
+    const step = p.speed * projSpeedMult4(w, p) * DT;
     let len = Math.min(step, p.range - p.travel);
     const x0 = p.x, y0 = p.y;
     let dead = false;

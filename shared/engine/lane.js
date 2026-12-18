@@ -1,3 +1,4 @@
+import { puppetVision4 } from './heroes4.js';
 // 3v3 双线战场：小兵 / 防御塔 / 水晶 / 泉水 / 经济 / 商店 / 复活 / 回城（30Hz 权威模拟，保持轻量）
 import { DT, emit, norm, getUnit } from './core.js';
 import { recompute } from './statusSystem.js';
@@ -232,6 +233,7 @@ export function updateLane(w) {
   }
   if (anyDead) w.units = w.units.filter(u => !(u.npc && u.dead));
   if (w.map.brush) updateBrush(w);
+  puppetVision4(w);
   if (m.winner < 0 && m.roundTime >= ECONOMY.timeLimit) {
     const score = [0, 1].map(t => w.units.filter(u => u.structure && u.teamId === t).reduce((s, u) => s + u.hp, 0));
     endLane(w, score[0] >= score[1] ? 0 : 1, 'time');

@@ -115,13 +115,15 @@ function fight(ai, w, me, en, out) {
   if (ss && myR <= zr - 70) { const k = thinkShengshe(ai, w, me, en, { dir, d, ax, ay, act, ready }); mx = k.mx; my = k.my; }
   if (tt) { thinkTuntian(ai, w, me, en, { dir, d, ax, ay, act, ready }); if (me.devouredTargetId) { mx = dir.x * 0.3; my = dir.y * 0.3; } }
   const sy = me.heroId === 'shuangya', xl = me.heroId === 'xinglv', lx = me.heroId === 'lingxi';
+  const h4 = me.heroId === 'shisha' || me.heroId === 'zhezhi' || me.heroId === 'kuijiang';
+  if (h4 && myR <= zr - 70) { const k = thinkHero4(ai, w, me, en, { dir, d, ax, ay, act, ready }); mx = k.mx; my = k.my; }
   if (sy) thinkShuangya(ai, w, me, en, { dir, d, ax, ay, act, ready });
   if ((xl || lx) && myR <= zr - 70) { const k = (xl ? thinkXinglv : thinkLingxi)(ai, w, me, en, { dir, d, ax, ay, act, ready }); mx = k.mx; my = k.my; }
   const ec = en.cast;
   const threat = ec && (ec.phase === 'windup' || ec.phase === 'active') && ec.kind !== 'counterStance' &&
     d < (ec.slot === 's3' ? (en.heroId === 'shengshe' ? 1150 : 560) : ec.slot === 's1' ? 400 : en.heroId === 'shengshe' ? 700 : 175);
   const enInStance = ec && ec.kind === 'counterStance';
-  if (tt || ss || ys || py || sy || xl || lx) { /* 吞天之兽 / 神圣射手技能已在各自的 think 中决策 */ }
+  if (tt || ss || ys || py || sy || xl || lx || h4) { /* 吞天之兽 / 神圣射手技能已在各自的 think 中决策 */ }
   else if (threat && ready('s2') && me.flags.canCast && rng() < lv.blockChance) act('s2', 0, 0);
   else if (threat && ec.slot === 's3' && rng() < lv.dodgeChance) { mx = -dir.y * ai.strafe; my = dir.x * ai.strafe; }
   else if (enInStance && rng() < lv.aggression) { mx = -dir.x; my = -dir.y; }   // 不打架势中的对手
@@ -753,7 +755,41 @@ function jungleRoute(ai, w, me, B, out, { act, goTo, finish, fightWith, underTow
 }
 
 /** 联机 / 本地补位 AI 的英雄：5v5 按分路职责（上单 / 打野 / 中单 / 射手 / 辅助），其余模式轮换 */
-const ROLE5 = [['panyue', 'shuangya', 'xinglv', 'shengshe', 'lingxi'], ['duanfeng', 'yesuo', 'xinglv', 'shengshe', 'tuntian']];
+
+/** v1.13 时砂 / 折纸 / 傀匠：普通与巅峰共用（不额外强化反应 / 瞄准 / 躲技能） */
+function thinkHero4(ai, w, me, en, { dir, d, ax, ay, act, ready }) {
+  const rng = ai.rng, lv = ai.lv, h = me.heroId, H = HEROES[h], [s1, s2, s3] = H.skills;
+  const ranged = h !== 'kuijiang';
+  const k = kite(ai, dir, d, H.basic.range - (ranged ? 90 : 60));
+  if (!(me.flags.canCast || me.flags.canAttack) || en.flags.untargetable || me.cast || me.dash) return k;
+  const hp = me.hp / me.maxHp, enCC = en.flags.stunned || en.flags.rooted || en.flags.airborne || en.flags.slowPct > 0.2;
+  const zones = w.zones || [];
+  const near = zones.filter(z => !z.gone);
+  if (h === 'shisha') {
+    const e = me.hist && me.hist.length ? me.hist[0] : null;
+    const echoFar = e ? Math.hypot(e.x - en.x, e.y - en.y) > d + 60 : false;
+    if (ready('s2') && hp < 0.6 && d < 520 && (hp < 0.35 || echoFar || d < 220)) { act('s2', 0, 0); return k; }
+    if (ready('s3') && d < s3.range) { const q = pointK(s3, d); act('s3', ax * q, ay * q); return k; }
+    if (ready('s1') && d < s1.range - 40) { act('s1', ax, ay); return k; }
+  } else if (h === 'zhezhi') {
+    const screen = near.find(z => z.k === 'screen' && z.owner === me.id);
+    if (ready('s3') && d < s3.range * 0.8) { act('s3', ax, ay); return k; }
+    if (ready('s1') && !screen && d < s1.range + 200 && d > 160) { const q = pointK(s1, Math.min(d * 0.5, 240)); act('s1', ax * q, ay * q); return k; }
+    if (ready('s2') && ((d < 230 && hp < 0.6) || (d > 380 && d < 640 && rng() < 0.5 * lv.aggression))) { if (d < 230) act('s2', -dir.x, -dir.y); else act('s2', ax, ay); return k; }
+  } else {
+    const pup = near.find(z => z.k === 'puppet' && z.owner === me.id);
+    const foesNear = (x, y, r) => w.units.filter(u => !u.dead && !u.structure && u.teamId !== me.teamId && !u.flags.untargetable && Math.hypot(u.x - x, u.y - y) < r).length;
+    if (ready('s3') && pup && foesNear(pup.x, pup.y, s3.radius) >= 1 && Math.hypot(pup.x - me.x, pup.y - me.y) < 900) { act('s3', 0, 0); return k; }
+    if (ready('s3') && !pup && d < s3.range && foesNear(en.x, en.y, s3.radius) >= 1) { const q = pointK(s3, d); act('s3', ax * q, ay * q); return k; }
+    if (ready('s1') && d < s1.range && (!pup || Math.hypot(pup.x - en.x, pup.y - en.y) > 260)) { const q = pointK(s1, Math.min(s1.range, d + 120)); act('s1', ax * q, ay * q); return k; }
+    if (ready('s2') && pup && Math.hypot(pup.x - me.x, pup.y - me.y) < 900 && (enCC || d < 520)) { act('s2', 0, 0); return k; }
+    if (ready('s2') && !pup && (hp < 0.55 || d < 300)) { act('s2', 0, 0); return k; }
+  }
+  if (d < H.basic.range - 10 && ready('basic')) act('basic', ax, ay);
+  return k;
+}
+
+const ROLE5 = [['panyue', 'shuangya', 'xinglv', 'shengshe', 'lingxi'], ['duanfeng', 'yesuo', 'shisha', 'zhezhi', 'kuijiang']];
 export function fillHeroFor(mode, slot, list = HERO_LIST) {
   if (mode === '5v5') { const id = ROLE5[slot < 5 ? 0 : 1][slot % 5]; if (HEROES[id]) return id; }
   return list[slot % list.length].id;

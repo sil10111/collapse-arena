@@ -17,7 +17,8 @@ import { Renderer, COLORS } from './render.js';
 import { audio } from './audio.js';
 import { onEvent2, SFX2 } from './fx2.js';
 import { onEvent3, SFX3, HERO3 } from './fx3.js';
-Object.assign(audio, SFX2, SFX3);
+import { onEvent4, SFX4 } from './fx4.js';
+Object.assign(audio, SFX2, SFX3, SFX4);
 import { buyItem, sellItem, fountainOf } from './shared/engine/lane.js';
 import { ITEMS, ITEM_BY_ID, RECOMMENDED, MAX_ITEMS, priceFor, fmtStat } from './shared/config/items.js';
 import { ECONOMY } from './shared/config/economy.js';
@@ -374,6 +375,7 @@ function handleEvents(v, evs) {
     sfxFor(e, v, s);
     onEvent2(rnd, e, v, s, audio);
     onEvent3(rnd, e, v, s, audio);
+    onEvent4(rnd, e, v, s, audio);
     switch (e.e) {
       case 'dmg': {
         const jitter = (Math.random() - 0.5) * 24;

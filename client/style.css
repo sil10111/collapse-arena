@@ -292,3 +292,5 @@ footer { font-size: 11px; color: #64748b; text-align: center; }
 #score5 .its i { width: 14px; height: 14px; border-radius: 3px; background: rgba(15,23,42,.9); border: 1px solid rgba(148,163,184,.25); font-size: 9px; font-style: normal; line-height: 12px; text-align: center; color: var(--text); overflow: hidden; }
 #score5 .its i.t1 { border-color: rgba(148,163,184,.6); } #score5 .its i.t2 { border-color: rgba(251,191,36,.8); color: var(--gold); }
 @media (max-width: 900px) { #score5 .its i { width: 12px; height: 12px; font-size: 8px; line-height: 10px; } }
+/* v1.13 11 名英雄：矮屏（手机横屏）选人栏改 6 列，保证底部按钮完整可见 */
+@media (max-height: 430px) { .hero-pick { grid-template-columns: repeat(6, minmax(0, 1fr)); max-width: 760px; } }
