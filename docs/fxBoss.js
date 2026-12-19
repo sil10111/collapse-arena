@@ -506,7 +506,7 @@ export function drawCleanerVisionFog(r, state, mySlot) {
   g.addColorStop(0.75, 'rgba(4,8,18,0.38)');
   g.addColorStop(1, 'rgba(4,8,18,0.72)');
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, r.W, r.H);
+  ctx.fillRect(0, 0, r.w, r.h);
   ctx.restore();
 }
 
@@ -517,8 +517,8 @@ export function drawBossMinimap(r, state, mySlot, t) {
   const ctx = r.ctx;
   const me = state.u && state.u.find(u => u.s === mySlot);
   const isBossView = me ? me.tm === 0 : (state.pl && state.pl[mySlot] && state.pl[mySlot].tm === 0);
-  const mr = Math.min(78, Math.max(54, Math.min(r.W, r.H) * 0.11));
-  const cx = mr + 14, cy = Math.min(r.H - mr - 14, 108 + mr);
+  const mr = Math.min(78, Math.max(54, Math.min(r.w, r.h) * 0.11));
+  const cx = mr + 14, cy = Math.min(r.h - mr - 14, 108 + mr);
   const sc = mr / 2200;
   const tx = wx => cx + wx * sc, ty = wy => cy + wy * sc;
   const vis = (wx, wy) => isBossView || isExplored(bm, wx, wy);

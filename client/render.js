@@ -10,6 +10,7 @@ import { drawRiftGround, drawRiftBrush, drawRiftStructFx, drawRiftNeutrals, draw
 import { HERO3, drawZones3, drawTele3, drawAim3, drawHero3, drawProj3, drawFx3, drawAura3 } from './fx3.js';
 import { HERO4, drawZones4, drawTele4, drawAim4, drawHero4, drawProj4, drawFx4, drawAura4 } from './fx4.js';
 import { HERO5, drawZones5, drawTele5, drawAim5, drawHero5, drawProj5, drawFx5, drawAura5 } from './fx5.js';
+import { updateClientFog, drawBossArena, drawZonesBoss, drawBossHeroBody, drawBossUnitExtras, drawCleanerVisionFog, drawBossMinimap } from './fxBoss.js';
 
 const MCODE = { 5: 'red', 6: 'wolf', 7: 'chick', 9: 'blue', 10: 'alpha', 11: 'raptorKing', 12: 'crab' };
 const MNAME = { red: '烈焰巨像', blue: '秘法魔像', alpha: '影狼首领', raptorKing: '赤喙鸟王', crab: '河道灵蟹' };
