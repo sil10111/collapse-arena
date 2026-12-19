@@ -8,6 +8,8 @@ import { JUNGLE } from '../config/jungle.js';
 import { stoneOnCC } from './heroes2.js';
 import { hasteOf3 } from './heroes3.js';
 import { hasteOf5 } from './heroes5.js';
+import { bossHaste, bossTenacity } from './bossMode.js';
+import { BOSS_MODE } from '../config/bossMode.js';
 
 /** 控制优先级：P5 净化/不可选中 > P4 霸体 > P3 击退/击飞 > P2 眩晕/牵引 > P1 沉默/定身/缴械 > P0 减速/易伤/持续伤害 */
 export const PRIORITY = {
@@ -70,6 +72,7 @@ export function applyStatus(w, u, st) {
   if (u.structure || u.boss) return null;                                    // 防御塔 / 水晶：免疫一切状态
   if (type === 'slow' && hasStatus(u, 'sprint')) return null;     // 疾跑：免疫减速
   if (NEGATIVE.has(type)) {
+    if (u.inSafe) return null;
     if (f.untargetable || hasStatus(u, 'cleanseGrace')) { if (!quiet) emit(w, { e: 'immune', u: u.id, st: type }); return null; }
     if (f.unstoppable && BLOCKED_BY_UNSTOPPABLE.has(type)) { if (!quiet) emit(w, { e: 'immune', u: u.id, st: type }); return null; }
   }
@@ -77,6 +80,7 @@ export function applyStatus(w, u, st) {
   if ((type === 'knockback' || type === 'pull') && u.statuses.some(x => x.type === 'knockup' && x.data && x.data.pin)) { if (!quiet) emit(w, { e: 'immune', u: u.id, st: type }); return null; }
   let dur = Math.max(0, Number.isFinite(st.dur) ? st.dur : 0);
   if (TENACITY_TYPES.has(type)) dur *= 1 - f.tenacity;
+  if (u.isBossHero && u.bossTier && (HARD_CC.has(type) || type === 'root')) { dur = Math.min(dur, u.bossTier.ccCap || 0.65); u.bossCcActive = true; }
   if (type === 'stun') {
     const m = CC_RULES.drMults[Math.min(u.dr.count, CC_RULES.drMults.length - 1)];
     dur = Math.max(CC_RULES.minStun, dur * m);
@@ -151,6 +155,11 @@ export function updateStatuses(w, u, dt) {
   if (u.dead) return;
   u.statuses = u.statuses.filter(s => s.remaining > 1e-6);
   if (u.forced && !u.statuses.some(s => s.type === 'knockback' || s.type === 'pull')) u.forced = null;
+  if (u.isBossHero && u.bossCcActive && !u.statuses.some(s => HARD_CC.has(s.type) || s.type === 'root')) {
+    u.bossCcActive = false;
+    u.statuses.push({ type: 'unstoppable', key: 'bossAntiCC', dur: BOSS_MODE.antiCcDur, remaining: BOSS_MODE.antiCcDur, pct: 0, src: u.id, data: null, p: 4, tickT: 0 });
+    emit(w, { e: 'bossUnstop', u: u.id });
+  }
   if (u.dr.timer > 0) { u.dr.timer -= dt; if (u.dr.timer <= 0) u.dr.count = 0; }
   for (const s of u.shields) s.remaining -= dt;
   u.shields = u.shields.filter(s => s.remaining > 1e-6 && s.amt > 1e-6);
@@ -192,7 +201,8 @@ export function recompute(w, u) {
   if (hasAug(u, 'agility')) haste += AUGMENT_BY_ID.agility.speed;
   if (hasAug(u, 'fleetfoot')) haste += AUGMENT_BY_ID.fleetfoot.speed;
   if (u.istat) { haste += u.istat.ms; tenacity += u.istat.ten; }       // 3v3 装备
-  haste += hasteOf3(u) + hasteOf5(w, u);                                              // 霜牙：狩猎印记
+  haste += hasteOf3(u) + hasteOf5(w, u) + bossHaste(u, w.time);
+  tenacity += bossTenacity(u);                                              // 霜牙：狩猎印记
   if (u.invuln) untargetable = true;                                 // 受保护的建筑
   if (u.passiveId === 'windMomentum' && u.windStacks > 0) {
     const p = HEROES[u.heroId].passives.find(x => x.id === 'windMomentum');

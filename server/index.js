@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { createWorld, tick, snapshot, drainEvents, setInput, TICK_RATE } from '../shared/engine/world.js';
 import { setPrep, pickAugment, rerollAugment, forfeit } from '../shared/engine/matchFlow.js';
-import { createAI, aiThink, fillHeroFor } from '../shared/engine/ai.js';
+import { createAI, aiThink, fillHeroFor, bossFillHero } from '../shared/engine/ai.js';
+import { isBossMode, bossTierOf, pickBossBuff } from '../shared/engine/bossMode.js';
 import { buyItem, sellItem } from '../shared/engine/lane.js';
 import { HERO_LIST } from '../shared/config/heroes/index.js';
 import { C2S, S2C, ERRORS, RULES, PROTOCOL_VERSION, GAME_VERSION, normBestOf } from '../shared/protocol.js';
@@ -75,15 +76,43 @@ function newCode() {
 }
 
 class Room {
-  constructor(code, host, bo = 3, mode = '1v1') { this.mode = mode === '3v3' || mode === '5v5' ? mode : '1v1'; this.size = this.mode === '5v5' ? 10 : this.mode === '3v3' ? 6 : 2; this.ais = []; this.bo = normBestOf(bo); this.code = code; this.members = [host]; this.world = null; this.ended = false; this.endAt = 0; host.room = this; }
+  constructor(code, host, bo = 3, mode = '1v1', opts = {}) { this.mode = (mode === '3v3' || mode === '5v5' || isBossMode(mode)) ? mode : '1v1'; this.size = isBossMode(this.mode) ? bossTierOf(this.mode).players : (this.mode === '5v5' ? 10 : this.mode === '3v3' ? 6 : 2); this.peakAI = !!opts.peakAI; this.bossClient = isBossMode(this.mode) && opts.wantBoss ? host : null; this.ais = []; this.bo = normBestOf(bo); this.code = code; this.members = [host]; this.world = null; this.ended = false; this.endAt = 0; host.room = this; }
   start() {
     const seed = (Math.random() * 2 ** 31) >>> 0;
+    if (isBossMode(this.mode)) return this.startBoss(seed);
     if (this.mode !== '1v1') return this.startTeam(seed);
     this.world = createWorld({ seed, bestOf: this.bo, players: this.members.map((c, i) => ({ name: c.name || ('玩家' + (i + 1)) })) });
     this.members.forEach((c, i) => {
       c.slot = i;
       send(c.ws, { type: S2C.START, slot: i, team: this.world.players[i].teamId, code: this.code, bo: this.bo, seed, names: this.members.map(m => m.name || '玩家') });
     });
+    this.lastSnap = -1;
+  }
+  /** Boss 模式（3/5/7 人）：slot 0 为 Boss（team 0），其余为清除者（team 1），空位由普通/巅峰 AI 优先用专属英雄补齐 */
+  startBoss(seed) {
+    const N = this.size;
+    const bossHuman = this.bossClient && this.members.includes(this.bossClient) ? this.bossClient : null;
+    const humans = new Map();
+    if (bossHuman) { bossHuman.slot = 0; humans.set(0, bossHuman); }
+    let nextS = 1;
+    for (const c of this.members) {
+      if (c === bossHuman) continue;
+      if (nextS < N) { c.slot = nextS; humans.set(nextS++, c); }
+    }
+    const players = Array.from({ length: N }, (_, s) => {
+      const c = humans.get(s);
+      return c ? { name: c.name || ('玩家' + (s + 1)), teamId: s === 0 ? 0 : 1 } : { name: (this.peakAI ? '巅峰AI · ' : 'AI · ') + (s + 1), teamId: s === 0 ? 0 : 1, isAI: true };
+    });
+    this.world = createWorld({ seed, mode: this.mode, players, offline: false, peakAI: this.peakAI });
+    this.ais = [];
+    const used = new Set();
+    for (let s = 0; s < N; s++) {
+      if (!humans.has(s)) {
+        const hid = bossFillHero(s === 0, used, seed + s * 17);
+        this.ais.push(createAI(this.peakAI ? 'hard' : 'normal', s, seed + 31 * s, { heroId: hid, peak: this.peakAI }));
+      }
+    }
+    for (const c of this.members) send(c.ws, { type: S2C.START, slot: c.slot, team: this.world.players[c.slot].teamId, code: this.code, mode: this.mode, peakAI: this.peakAI, seed, names: players.map(p => p.name) });
     this.lastSnap = -1;
   }
   /** 3v3 / 5v5：真人按 0,n,1,n+1… 交替入队，空位由 AI 补齐（5v5 按分路职责选英雄） */
@@ -100,7 +129,7 @@ class Room {
     for (const c of this.members) send(c.ws, { type: S2C.START, slot: c.slot, team: this.world.players[c.slot].teamId, code: this.code, mode: this.mode, seed, names: players.map(p => p.name) });
     this.lastSnap = -1;
   }
-  lobbyInfo() { for (const c of this.members) send(c.ws, { type: S2C.ROOM, code: this.code, mode: this.mode, bo: this.bo, n: this.members.length, host: c === this.members[0] }); }
+  lobbyInfo() { for (const c of this.members) send(c.ws, { type: S2C.ROOM, code: this.code, mode: this.mode, bo: this.bo, n: this.members.length, max: this.size, host: c === this.members[0], peakAI: this.peakAI, isBoss: c === this.bossClient, hasBoss: !!this.bossClient }); }
   step() {
     const w = this.world;
     if (!w) return;
@@ -168,7 +197,7 @@ function handle(client, msg) {
       if (rooms.size >= MAX_ROOMS) return sendErr(ws, ERRORS.SERVER_FULL);
       const code = newCode();
       if (!code) return sendErr(ws, ERRORS.SERVER_FULL);
-      const room = new Room(code, client, normBestOf(msg.bo), msg.mode);
+      const room = new Room(code, client, normBestOf(msg.bo), msg.mode, { peakAI: !!msg.peakAI, wantBoss: !!msg.wantBoss });
       rooms.set(code, room);
       room.lobbyInfo();
       break;
@@ -193,7 +222,9 @@ function handle(client, msg) {
       if (msg.op === 'buy') buyItem(w, client.slot, String(msg.id)); else if (msg.op === 'sell') sellItem(w, client.slot, msg.idx | 0);
       break;
     }
-    case C2S.PREP: if (client.room?.world) setPrep(client.room.world, client.slot, { heroId: msg.heroId, passiveId: msg.passiveId, spellId: msg.spellId, ready: msg.ready }); break;
+    case C2S.PREP: if (client.room?.world) setPrep(client.room.world, client.slot, { heroId: msg.heroId, passiveId: msg.passiveId, spellId: msg.spellId, tacId: msg.tacId, ready: msg.ready }); break;
+    case C2S.PICK_BOSS_BUFF: if (client.room?.world) pickBossBuff(client.room.world, client.slot, String(msg.id)); break;
+    case C2S.BOSS_ROLE: { const r = client.room; if (r && isBossMode(r.mode) && !r.world) { if (msg.wantBoss) { if (!r.bossClient || r.bossClient === client) r.bossClient = client; } else if (r.bossClient === client) r.bossClient = null; r.lobbyInfo(); } break; }
     case C2S.AUG_PICK: if (client.room?.world) pickAugment(client.room.world, client.slot, String(msg.id)); break;
     case C2S.AUG_REROLL: if (client.room?.world) rerollAugment(client.room.world, client.slot); break;
     case C2S.INPUT: {

@@ -8,6 +8,9 @@ const LAYERS = {
   calm:    { pad: 0.8, arp: 0.55, pulse: 0.8, bell: 0.85, lead: 0, drums: 0, bass: 0, tension: 0 },
   battle:  { pad: 0.5, arp: 0.55, pulse: 0,   bell: 0, lead: 1, drums: 1, bass: 1, tension: 0 },
   tension: { pad: 0.5, arp: 0.45, pulse: 0,   bell: 0, lead: 1, drums: 1, bass: 1, tension: 1 },
+  boss1:   { pad: 0.7, arp: 0.45, pulse: 0.5, bell: 0.25, lead: 0.55, drums: 0.8, bass: 0.9, tension: 0 },
+  boss2:   { pad: 0.5, arp: 0.65, pulse: 0,   bell: 0,    lead: 1.0,  drums: 1.15, bass: 1.1, tension: 0.65 },
+  boss3:   { pad: 0.4, arp: 0.80, pulse: 0,   bell: 0,    lead: 1.2,  drums: 1.35, bass: 1.3, tension: 1.25 },
   off:     { pad: 0,   arp: 0,    pulse: 0,   bell: 0, lead: 0, drums: 0, bass: 0, tension: 0 },
 };
 const CHORDS = [ { root: 45, notes: [57, 60, 64] }, { root: 41, notes: [57, 60, 65] }, { root: 48, notes: [55, 60, 64] }, { root: 43, notes: [55, 59, 62] } ];
@@ -323,7 +326,8 @@ export class AudioEngine {
     if (this.nextTime < c.currentTime - 0.3) this.nextTime = c.currentTime + 0.05;
     while (this.nextTime < c.currentTime + 0.35) {
       if (!this.muted && this.state !== 'off') { try { this.bgmStep(this.step, this.nextTime); } catch { this.stats.errors++; } }
-      this.nextTime += STEP; this.step = (this.step + 1) % 64;
+      const tempo = this.bgmState === 'boss3' ? 0.74 : this.bgmState === 'boss2' ? 0.86 : 1;
+      this.nextTime += STEP * tempo; this.step = (this.step + 1) % 64;
     }
   }
   bgmStep(n, t) {

@@ -1,6 +1,6 @@
 // 网络协议与对局规则常量（服务端与客户端共用）
 export const PROTOCOL_VERSION = 1;
-export const GAME_VERSION = '1.14.0';
+export const GAME_VERSION = '1.15.0';
 
 /** 对局规则（全部可调） */
 export const RULES = {
@@ -19,7 +19,7 @@ export const RULES = {
   loserRerolls: 1,       // 回合失败方免费刷新次数
 };
 
-export const MODES = { DUEL: '1v1', TEAM: '3v3', FULL: '5v5' };
+export const MODES = { DUEL: '1v1', TEAM: '3v3', FULL: '5v5', BOSS3: 'boss3', BOSS5: 'boss5', BOSS7: 'boss7' };
 /** 赛制校验：非法值回退 BO3 */
 export const normBestOf = v => (RULES.bestOfOptions.includes(+v) ? +v : 3);
 
@@ -28,7 +28,9 @@ export const C2S = {
   HELLO: 'hello', PING: 'ping', QUEUE: 'queue', CANCEL: 'cancel', CREATE: 'create', JOIN: 'join',
   LEAVE: 'leave', PREP: 'prep', AUG_PICK: 'augPick', AUG_REROLL: 'augReroll', INPUT: 'input',
   SHOP: 'shop',              // 3v3：{ op: 'buy'|'sell', id?, idx? }
-  START_ROOM: 'startRoom',   // 3v3 房主提前开始（空位由 AI 补齐）
+  START_ROOM: 'startRoom',   // 房主提前开始（空位由 AI 补齐）
+  PICK_BOSS_BUFF: 'bossBuff',// Boss 模式：定时增益三选一 { id }
+  BOSS_ROLE: 'bossRole',     // Boss 房：切换扮演 Boss / 清除者 { wantBoss }
 };
 /** 服务端 -> 客户端 */
 export const S2C = {

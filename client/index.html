@@ -44,6 +44,10 @@
   </div>
 </div>
 
+<div id="boss-hud" class="hidden"></div>
+<div id="drone-bar" class="hidden"></div>
+<button id="btn-tac" class="sk-tac hidden" type="button"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12,2 20,7 20,17 12,22 4,17 4,7"/><circle cx="12" cy="12" r="3"/></svg><span class="sk-num"></span><span class="sk-lbl">战术</span></button>
+<div id="boss-buff-ui" class="hidden"></div>
 <div id="controls" class="hidden"></div>
 <div id="banner" class="banner"></div>
 <div id="overlay"></div>
@@ -90,6 +94,16 @@
         <div class="seg seg2" id="rift-ai"><button data-pk="0" class="on">普通人机</button><button data-pk="1">巅峰人机</button></div>
         <button class="btn primary" id="btn-5v5-ai">单人 + 9 AI 开局</button>
         <button class="btn" id="btn-5v5-create">创建 5v5 房间</button>
+      </article>
+      <article class="mode" id="m-boss">
+        <div class="tag hot new">Boss 新</div>
+        <h2>Boss 讨伐</h2>
+        <p>3/5/7 人非对称 · 6 名专属角色 · 中心核心攻防 · 破译台/炮台/庇护所 · 三阶段激燃配乐。</p>
+        <div class="seg" id="boss-size"><button data-bm="boss3">3人 (~5分)</button><button data-bm="boss5" class="on">5人 (~7分)</button><button data-bm="boss7">7人 (~11分)</button></div>
+        <div class="seg seg2" id="boss-side"><button data-bs="boss" class="on">扮演 Boss</button><button data-bs="cleaner">扮演清除者</button></div>
+        <div class="seg seg2" id="boss-ai"><button data-pk="0" class="on">普通人机</button><button data-pk="1">巅峰人机</button></div>
+        <button class="btn primary" id="btn-boss-ai">单人 + AI 开局</button>
+        <button class="btn" id="btn-boss-create">创建 Boss 房</button>
       </article>
     </div>
     <footer>__BUILD__ · 持续更新中 · 横屏体验更佳 · 桌面：WASD 移动 / 鼠标瞄准 / J·Q·E·R 出招</footer>

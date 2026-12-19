@@ -5,7 +5,11 @@ import { createAI, aiThink, AI_LEVELS, peakLineup, fillHeroFor } from './shared/
 import { riftEvent } from './rift.js';
 import { JUNGLE } from './shared/config/jungle.js';
 import { resolveStatic } from './shared/engine/physics.js';
-import { HEROES, HERO_LIST, DEFAULT_HERO } from './shared/config/heroes/index.js';
+import { HEROES, HERO_LIST, DEFAULT_HERO, heroesForMode } from './shared/config/heroes/index.js';
+import { isBossMode, bossTierOf, BOSS_TACTICALS, CLEANER_TACTICALS, DEFAULT_BOSS_TAC, DEFAULT_CLEANER_TAC } from './shared/config/bossMode.js';
+import { pickBossBuff, switchReconDrone } from './shared/engine/bossMode.js';
+import { bossFillHero } from './shared/engine/ai.js';
+import { updateBossUi } from './bossUi.js';
 import { MAPS } from './shared/config/maps.js';
 import { SPELLS, SPELL_LIST, DEFAULT_SPELL } from './shared/config/spells.js';
 import { ICONS } from './icons.js';
@@ -47,10 +51,27 @@ function interp(a, b, t) {
 
 // ---------------- 会话 ----------------
 class LocalSession {
-  constructor(level, bestOf = 3, lane = false, peak = false, five = false) {
+  constructor(level, bestOf = 3, lane = false, peak = false, five = false, bossOpts = null) {
     const seed = (Math.random() * 2 ** 31) >>> 0;
-    this.mode = 'ai'; this.mySlot = 0; this.myTeam = 0; this.level = level; this.bestOf = bestOf; this.lane = lane || five; this.five = !!five; this.peak = !!((lane || five) && peak);
-    if (five) {
+    this.mode = 'ai'; this.mySlot = 0; this.myTeam = 0; this.level = level; this.bestOf = bestOf; this.lane = lane || five; this.five = !!five; this.bossMode = bossOpts ? bossOpts.mode : null; this.peak = !!((lane || five || this.bossMode) && peak);
+    if (this.bossMode) {
+      const tier = bossTierOf(this.bossMode);
+      const N = tier.players, wantBoss = !!bossOpts.wantBoss;
+      this.mySlot = wantBoss ? 0 : 1;
+      this.myTeam = wantBoss ? 0 : 1;
+      const players = Array.from({ length: N }, (_, s) => s === this.mySlot
+        ? { name: '你', teamId: s === 0 ? 0 : 1, heroId: s === 0 ? 'yuanhe' : 'liehe' }
+        : { name: (this.peak ? '巅峰AI · ' : 'AI · ') + (s === 0 ? 'Boss' : s), teamId: s === 0 ? 0 : 1, isAI: true });
+      this.w = createWorld({ seed, mode: this.bossMode, players, offline: true, peakAI: this.peak });
+      const used = new Set([players[this.mySlot].heroId]);
+      this.ais = [];
+      for (let s = 0; s < N; s++) {
+        if (s === this.mySlot) continue;
+        const hid = bossFillHero(s === 0, used, seed + s * 13);
+        this.ais.push(createAI(this.peak ? 'hard' : level, s, seed + 7 * s, { heroId: hid, peak: this.peak }));
+      }
+      this.ai = this.ais[0];
+    } else if (five) {
       // 5v5 峡谷：你 + 4 名 AI 队友 vs 5 名 AI；AI 按分路职责（上单 / 打野 / 中单 / 射手 / 辅助）选英雄
       const players = Array.from({ length: 10 }, (_, s) => s === 0 ? { name: '你', teamId: 0 } : { name: (s < 5 ? '队友' : '敌方') + ' · AI', teamId: s < 5 ? 0 : 1, isAI: true });
       this.w = createWorld({ seed, mode: '5v5', players });
@@ -75,7 +96,7 @@ class LocalSession {
   update(dt, ctl) { this.acc += Math.min(dt, 0.1); while (this.acc >= DT) { this.acc -= DT; this.step(ctl); } }
   step(ctl) {
     const s = ctl.sample();
-    setInput(this.w, 0, { ...s, acts: ctl.takeActs() });
+    setInput(this.w, this.mySlot, { ...s, acts: ctl.takeActs() });
     for (const ai of this.ais) setInput(this.w, ai.slot, aiThink(ai, this.w));
     tick(this.w);
     this.prev = this.cur; this.cur = snapshot(this.w);
@@ -84,8 +105,8 @@ class LocalSession {
   view() { return interp(this.prev, this.cur, this.acc / DT); }
   takeEvents() { const e = this.pending; this.pending = []; return e; }
   refresh() { this.cur = snapshot(this.w); this.prev = this.cur; }
-  prep(passiveId, ready, spellId, heroId) {
-    setPrep(this.w, 0, { heroId: heroId || DEFAULT_HERO, passiveId, spellId, ready });
+  prep(passiveId, ready, spellId, heroId, tacId) {
+    setPrep(this.w, this.mySlot, { heroId: heroId || DEFAULT_HERO, passiveId, spellId, tacId, ready });
     if (this.five) {                       // 5v5：队友按职责补位，避开你的英雄
       const mine = this.w.players[0].heroId, roles = [1, 2, 3, 4].map(s => fillHeroFor('5v5', s));
       const pool = [fillHeroFor('5v5', 0), ...roles].filter(id => id !== mine).concat(HERO_LIST.map(h => h.id).filter(id => id !== mine));
@@ -101,7 +122,9 @@ class LocalSession {
   shop(op, arg) { if (op === 'buy') buyItem(this.w, 0, arg); else sellItem(this.w, 0, arg); this.refresh(); }
   recall() { app.ctl.acts.push({ slot: 'rc', ax: 0, ay: 0, seq: app.ctl.seq++ }); }
   pick(id) { pickAugment(this.w, 0, id); this.refresh(); }
-  reroll() { rerollAugment(this.w, 0); this.refresh(); }
+  reroll() { rerollAugment(this.w, this.mySlot); this.refresh(); }
+  pickBossBuff(id) { pickBossBuff(this.w, this.mySlot, id); this.refresh(); }
+  switchDrone(idx) { switchReconDrone(this.w, idx); this.refresh(); }
   close() {}
 }
 
@@ -215,6 +238,7 @@ function setMM(kind, code) {
   if (!kind) { el.innerHTML = ''; el.classList.remove('show'); return; }
   el.classList.add('show');
   el.innerHTML = kind === 'queue' ? '<i class="spin"></i>正在匹配对手… <button class="link" data-act="cancel">取消</button>'
+    : app.room && isBossMode(app.room.mode) ? `房间码 <b class="code">${esc(code)}</b> Boss 房 ${app.room.n}/${bossTierOf(app.room.mode).players} 人 <button class="btn sm" data-act="role-boss">我要当 Boss</button> ${app.room.host ? '<button class="btn primary sm" data-act="start3">开始（AI 补位）</button>' : '等待房主开始…'} <button class="link" data-act="cancel">取消</button>`
     : app.room && (app.room.mode === '3v3' || app.room.mode === '5v5') ? `房间码 <b class="code">${esc(code)}</b> ${app.room.n}/${app.room.mode === '5v5' ? 10 : 6} 人 ${app.room.host ? '<button class="btn primary sm" data-act="start3">开始（AI 补位）</button>' : '等待房主开始…'} <button class="link" data-act="cancel">取消</button>`
     : `房间码 <b class="code">${esc(code)}</b> 等待好友加入… <button class="link" data-act="cancel">取消</button>`;
 }
@@ -239,7 +263,7 @@ $('#btn-join').addEventListener('click', () => {
   if (!/^[A-Z0-9]{4}$/.test(code)) { toast('请输入 4 位房间码'); return; }
   if (needNet()) net.send({ type: C2S.JOIN, code });
 });
-$('#mm').addEventListener('click', e => { if (e.target.dataset.act === 'cancel') net.send({ type: C2S.CANCEL }); else if (e.target.dataset.act === 'start3') net.send({ type: C2S.START_ROOM }); });
+$('#mm').addEventListener('click', e => { if (e.target.dataset.act === 'cancel') net.send({ type: C2S.CANCEL }); else if (e.target.dataset.act === 'start3') net.send({ type: C2S.START_ROOM }); else if (e.target.dataset.act === 'role-boss') net.send({ type: C2S.BOSS_ROLE, role: 'boss' }); });
 $('#lane-ai').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   app.peak = b.dataset.pk === '1';
@@ -253,6 +277,12 @@ $('#rift-ai').addEventListener('click', e => {
 });
 $('#btn-5v5-ai').addEventListener('click', () => startSession(new LocalSession(app.level, 3, false, app.peak5, true)));
 $('#btn-5v5-create').addEventListener('click', () => { if (needNet()) { $('#mm').scrollIntoView({ block: 'nearest' }); net.send({ type: C2S.CREATE, mode: '5v5' }); } });
+app.bossMode = 'boss5'; app.bossSide = 'boss'; app.peakBoss = false;
+$('#boss-size').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; app.bossMode = b.dataset.bm; for (const x of $('#boss-size').children) x.classList.toggle('on', x === b); });
+$('#boss-side').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; app.bossSide = b.dataset.bs; for (const x of $('#boss-side').children) x.classList.toggle('on', x === b); });
+$('#boss-ai').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; app.peakBoss = b.dataset.pk === '1'; for (const x of $('#boss-ai').children) x.classList.toggle('on', x === b); });
+$('#btn-boss-ai').addEventListener('click', () => startSession(new LocalSession(app.level, 3, false, app.peakBoss, false, { mode: app.bossMode, wantBoss: app.bossSide === 'boss' })));
+$('#btn-boss-create').addEventListener('click', () => { if (needNet()) { $('#mm').scrollIntoView({ block: 'nearest' }); net.send({ type: C2S.CREATE, mode: app.bossMode, peakAI: app.peakBoss, wantBoss: app.bossSide === 'boss' }); } });
 $('#btn-score').addEventListener('click', () => toggleScore());
 addEventListener('keydown', e => { if (e.key === 'Tab' && app.session && app.session.five) { e.preventDefault(); if (!e.repeat) toggleScore(); } });
 $('#btn-3v3-create').addEventListener('click', () => { if (needNet()) { $('#mm').scrollIntoView({ block: 'nearest' }); net.send({ type: C2S.CREATE, mode: '3v3' }); } });
@@ -267,8 +297,9 @@ function startSession(s) {
   $('#debug').classList.toggle('hidden', s.mode !== 'ai');
   $('#debug').classList.add('collapsed');
   $('#dbg-cd').checked = false; $('#dbg-hit').checked = false; app.debug.hitbox = false;
-  $('#hud-mode').textContent = s.five ? (s.mode === 'ai' ? '5v5 峡谷 · ' + (s.peak ? '巅峰人机' : '普通人机') : '5v5 在线 · ' + (s.code || '')) : s.lane ? (s.mode === 'ai' ? '3v3 双线 · ' + (s.peak ? '巅峰人机' : AI_LEVELS[s.level].name) : '3v3 在线 · ' + (s.code || '')) : s.mode === 'ai' ? '1v1 训练 · ' + AI_LEVELS[s.level].name : '1v1 在线 · ' + (s.code || '');
-  if (!s.lane && (s.w || s.bo)) $('#hud-mode').textContent += ' · BO' + (s.w ? s.w.match.bo : s.bo);
+  const bMode = s.bossMode || (s.w && isBossMode(s.w.mode) ? s.w.mode : null);
+  $('#hud-mode').textContent = bMode ? (`Boss 讨伐 ${bossTierOf(bMode).label} · ` + (s.mode === 'ai' ? (s.peak ? '巅峰人机' : '普通人机') : '在线 ' + (s.code || ''))) : s.five ? (s.mode === 'ai' ? '5v5 峡谷 · ' + (s.peak ? '巅峰人机' : '普通人机') : '5v5 在线 · ' + (s.code || '')) : s.lane ? (s.mode === 'ai' ? '3v3 双线 · ' + (s.peak ? '巅峰人机' : AI_LEVELS[s.level].name) : '3v3 在线 · ' + (s.code || '')) : s.mode === 'ai' ? '1v1 训练 · ' + AI_LEVELS[s.level].name : '1v1 在线 · ' + (s.code || '');
+  if (!s.lane && !bMode && (s.w || s.bo)) $('#hud-mode').textContent += ' · BO' + (s.w ? s.w.match.bo : s.bo);
   $('#lane-hud').classList.toggle('hidden', !s.lane); closeShop(); app.laneKey = '';
   $('#btn-score').classList.toggle('hidden', !s.five); closeScore();
   $('#debug').classList.toggle('hidden', s.mode !== 'ai' || !!s.lane);
@@ -673,7 +704,7 @@ function updateOverlay(v) {
     const sel = (app.selPassive && hero.passives.some(p => p.id === app.selPassive)) ? app.selPassive : (hero.passives.some(p => p.id === me.pa) ? me.pa : null), selSp = app.selSpell || me.sp || DEFAULT_SPELL, spInfo = SPELLS[selSp];
     ov.className = 'show';
     ov.innerHTML = `<div class="panel prep">
-      <div class="panel-h"><b>准备阶段</b><div class="hero-pick">${HERO_LIST.map(h => `<button class="hcard ${h.id === hero.id ? 'sel' : ''}" style="--c:${h.color}" data-act="hero" data-id="${h.id}" ${me.rd ? 'disabled' : ''} type="button">${ICONS['hero_' + h.id] || ''}<span><b>${h.name}</b><small>${h.title}</small></span></button>`).join('')}</div><span class="pill">${Math.ceil(v.pt)}s</span></div>
+      <div class="panel-h"><b>准备阶段${isBossMode(v.mode) ? (me.tm === 0 ? ' · Boss' : ' · 清除者') : ''}</b><div class="hero-pick ${isBossMode(v.mode) ? 'boss-pick' : ''}">${heroesForMode(v.mode, me.tm === 0).map(h => `<button class="hcard ${h.id === hero.id ? 'sel' : ''} ${h.bossRole === 'boss' ? 'ex-boss' : h.bossRole === 'cleaner' ? 'ex-cleaner' : ''}" style="--c:${h.color}" data-act="hero" data-id="${h.id}" ${me.rd ? 'disabled' : ''} type="button">${h.bossRole ? `<i class="ex-tag">${h.bossRole === 'boss' ? 'Boss专属' : '清除者'}</i>` : ''}${ICONS['hero_' + h.id] || ''}<span><b>${h.name}</b><small>${h.title}</small></span></button>`).join('')}</div><span class="pill">${Math.ceil(v.pt)}s</span></div>${isBossMode(v.mode) ? `<div class="tac-pick">${(me.tm === 0 ? BOSS_TACTICALS : CLEANER_TACTICALS).map(t => `<button class="tac-card ${(me.tac || (me.tm === 0 ? DEFAULT_BOSS_TAC : DEFAULT_CLEANER_TAC)) === t.id ? 'sel' : ''}" data-act="tac" data-id="${t.id}" ${me.rd ? 'disabled' : ''} type="button"><b>[F] ${t.name} (${t.short})</b><small>${t.desc}</small></button>`).join('')}</div>` : ''}
       <div class="prep-body">
         <div class="hero-card">
           <div class="hero-top">${ICONS['hero_' + hero.id] ? '<i class="hero-svg">' + ICONS['hero_' + hero.id] + '</i>' : heroIcon()}<div><b>${hero.name}</b><small>${hero.title} · 生命 ${hero.stats.maxHp} · 移速 ${hero.stats.moveSpeed}</small></div></div>
@@ -741,7 +772,7 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   const s = app.session;
-  if (!s) { rnd.drawIdle(now); audio.setBgm('calm'); }
+  if (!s) { rnd.drawIdle(now); audio.setBgm('calm'); updateBossUi(null, null); }
   else {
     const frozen = now < app.hitstopUntil;
     if (!frozen || s.mode === 'pvp') s.update(dt, ctl);
@@ -760,9 +791,10 @@ function frame(now) {
       ctl.setCooldowns(meU, myHero);
       if (meU) { ctl.setSpitMode(!!meU.dt); ctl.setResource(meU.rs || 0); ctl.setHero2(meU); ctl.setHero5(meU); }
       ctl.worldScale = rnd.cam.s;
-      audio.setBgm(v.ph === 'round' ? (!s.lane && v.rt >= 55 ? 'tension' : 'battle') : 'calm');
+      audio.setBgm(v.ph === 'round' ? (v.bm ? 'boss' + (v.bm.ph || 1) : (!s.lane && v.rt >= 55 ? 'tension' : 'battle')) : 'calm');
       updateHUD(v);
       updateLaneHud(v);
+      updateBossUi(v, s, id => s.pickBossBuff(id), idx => s.switchDrone(idx), () => ctl.push('tac', 1, 0));
       updateOverlay(v);
     } else rnd.drawIdle(now);
   }
@@ -804,3 +836,5 @@ function renderScore(v) {
   const col = t => `<div class="sc ${t === s.myTeam ? 'ally' : 'enemy'}"><div class="sh"><b>${t === s.myTeam ? '我方' : '敌方'}</b><span>${k[t]} 击杀</span></div>${v.pl.filter(p => p.tm === t).map(row).join('')}</div>`;
   $('#score5').innerHTML = col(s.myTeam) + col(1 - s.myTeam);
 }
+
+window.__APP__ = app;

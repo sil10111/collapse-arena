@@ -1,3 +1,4 @@
+import { inSanctuaryOrGate } from './bossMap.js';
 // 物理：扫掠圆碰撞（石柱 + 外墙）、单一位移仲裁器、单位分离
 import { DT, norm } from './core.js';
 import { recompute } from './statusSystem.js';
@@ -47,11 +48,29 @@ export function resolveStatic(map, u, r = u.radius) {
     }
     const d = Math.hypot(u.x, u.y);
     const max = map.radius - r;
+    const canSafe = !!(map.sanctuary && u.teamId === 1 && !u.isBossHero && !u.npc);
     if (d > max + 1e-9) {
-      const nx = u.x / d, ny = u.y / d;
-      u.x = nx * max; u.y = ny * max;
-      if (!hit) hit = { kind: 'wall', nx: -nx, ny: -ny, x: nx * map.radius, y: ny * map.radius };
-      moved = true;
+      if (canSafe && inSanctuaryOrGate(u.x, u.y)) {
+        // 清除者在图外庇护所或门廊内：仅受庇护所外圆约束
+        const s = map.sanctuary, ds = Math.hypot(u.x - s.x, u.y - s.y), ms = s.r - r;
+        if (ds > ms && d > map.radius + 80) {
+          const snx = (u.x - s.x) / ds, sny = (u.y - s.y) / ds;
+          u.x = s.x + snx * ms; u.y = s.y + sny * ms;
+          moved = true;
+        }
+      } else {
+        const nx = u.x / d, ny = u.y / d;
+        u.x = nx * max; u.y = ny * max;
+        if (!hit) hit = { kind: 'wall', nx: -nx, ny: -ny, x: nx * map.radius, y: ny * map.radius };
+        moved = true;
+      }
+    }
+    if (map.sanctuary && !canSafe) {
+      const s = map.sanctuary, ds = Math.hypot(u.x - s.x, u.y - s.y), minD = s.r + r + 2;
+      if (ds < minD) {
+        const nx = ds > 1e-4 ? (u.x - s.x) / ds : 0.707, ny = ds > 1e-4 ? (u.y - s.y) / ds : -0.707;
+        u.x = s.x + nx * minD; u.y = s.y + ny * minD; moved = true;
+      }
     }
     if (!moved) break;
   }
@@ -59,9 +78,11 @@ export function resolveStatic(map, u, r = u.radius) {
 }
 
 /** 点是否在场地边界内（圆形或矩形） */
-export function inBounds(map, x, y, r) {
+export function inBounds(map, x, y, r, u) {
   if (map.rect) return Math.abs(x) <= map.rect.hw - r - 0.5 && Math.abs(y) <= map.rect.hh - r - 0.5;
-  return Math.hypot(x, y) <= map.radius - r - 0.5;
+  if (Math.hypot(x, y) <= map.radius - r - 0.5) return true;
+  if (map.sanctuary && u && u.teamId === 1 && !u.isBossHero && !u.npc && inSanctuaryOrGate(x, y)) return true;
+  return false;
 }
 
 /** 扫掠移动：拆分为小步并逐步解算碰撞 */
@@ -162,7 +183,7 @@ function moveDash(w, u) {
   const r = sweepMove(w.map, u, d.dirX * step, d.dirY * step, true);
   d.remaining -= step;
   if (d.sweep) w.fx.dashSweep(w, u, x0, y0, u.x, u.y, d);
-  if (u.dash === d && (r.hit || d.remaining <= 0.01)) { u.dash = null; w.fx.onDashEnd(w, u, false, d); }
+  if (u.dash === d && (r.hit || d.remaining <= 0.01)) { if (r.hit && d.kind === 'rampageCharge') d.hitWall = true; u.dash = null; w.fx.onDashEnd(w, u, false, d); }
 }
 
 function moveNormal(w, u) {

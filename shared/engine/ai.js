@@ -1,5 +1,7 @@
 // AI 对手（1v1 训练）：按反应间隔做决策，保持在安全区内、追击/拉扯/格挡
-import { isLaneMode, prog, backPt, laneCfg } from './mode.js';
+import { isLaneMode, isBossMode, prog, backPt, laneCfg } from './mode.js';
+import { BOSS_ONLY_HEROES, CLEANER_ONLY_HEROES } from '../config/heroes/index.js';
+import { switchReconDrone } from './bossMode.js';
 import { navPoint } from './nav.js';
 import { DT, mulberry32, norm } from './core.js';
 import { HEROES, HERO_LIST } from '../config/heroes/index.js';
@@ -79,6 +81,7 @@ export function aiThink(ai, w) {
   ai.timer = lv.reaction * (0.8 + 0.4 * rng());
   let en = null, bd = Infinity;
   for (const u of w.units) if (!u.dead && !u.npc && u.teamId !== me.teamId && !u.flags.untargetable && !u.hid) { const d = Math.hypot(u.x - me.x, u.y - me.y); if (d < bd) { bd = d; en = u; } }
+  if (isBossMode(m.mode)) return bossThink(ai, w, me, en, out);
   if (isLaneMode(m.mode)) return ai.peak ? peakThink(ai, w, me, en, out) : laneThink(ai, w, me, en, out);
   if (!en) { out.mx = 0; out.my = 0; ai.input = out; return out; }
   return fight(ai, w, me, en, out);
@@ -836,4 +839,125 @@ const ROLE5 = [['panyue', 'shuangya', 'xinglv', 'shengshe', 'lingxi'], ['duanfen
 export function fillHeroFor(mode, slot, list = HERO_LIST) {
   if (mode === '5v5') { const id = ROLE5[slot < 5 ? 0 : 1][slot % 5]; if (HEROES[id]) return id; }
   return list[slot % list.length].id;
+}
+
+/** Boss 模式 AI 补位选英雄：优先挑选本阵营专属角色，其余从 14 常规英雄中不重复补齐 */
+export function bossFillHero(isBossRole, used = new Set(), seed = 0) {
+  const pref = isBossRole ? BOSS_ONLY_HEROES : CLEANER_ONLY_HEROES;
+  const pool = [...pref, ...HERO_LIST];
+  for (let i = 0; i < pool.length; i++) {
+    const h = pool[(i + (seed % pref.length)) % pool.length];
+    if (!used.has(h.id)) { used.add(h.id); return h.id; }
+  }
+  return pool[0].id;
+}
+
+/** Boss 模式 AI（普通 + 巅峰）：侦察期切机巡逻、破译台分流、稳定核心攻防、四角护盾锚点、轨道炮台、拾取一次性技能、战术小技能、专属 6 英雄施法 */
+function bossThink(ai, w, me, enNear, out) {
+  const b = w.boss;
+  if (!b) return out;
+  const act = (slot, x = 1, y = 0) => out.acts.push({ slot, ax: x, ay: y, seq: ++ai.seq });
+  const setMove = (x, y) => { const n = norm(x, y); out.mx = n.x; out.my = n.y; };
+  const finish = () => { ai.input = { mx: out.mx, my: out.my, ax: out.ax, ay: out.ay, acts: [] }; return out; };
+
+  if (me.isBossHero && b.reconActive) {
+    if (ai.rng() < 0.08) switchReconDrone(w, 'next');
+    const cur = b.drones.find(d => d.id === b.activeDrone);
+    const du = cur && cur.uid ? w.units.find(u => u.id === cur.uid && !u.dead) : null;
+    if (du) {
+      const target = w.units.find(u => u.teamId === 1 && !u.npc && !u.dead && !u.inSafe);
+      if (target) setMove(target.x - du.x, target.y - du.y);
+      else setMove(Math.cos(w.time * 0.7 + ai.slot), Math.sin(w.time * 0.7 + ai.slot));
+    }
+    return finish();
+  }
+
+  if (me.isBossHero) {
+    let target = (me.tauntBy && w.time <= me.tauntUntil) ? w.units.find(u => u.id === me.tauntBy && !u.dead && !u.inSafe) : null;
+    const coreU = b.core.uid ? w.units.find(u => u.id === b.core.uid && !u.dead && !u.invuln) : null;
+    if (!target && coreU) target = coreU;
+    if (!target) target = w.units.filter(u => u.teamId === 1 && !u.npc && !u.dead && !u.inSafe && !u.hid).sort((a, c) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(c.x - me.x, c.y - me.y))[0] || null;
+    if (!target && ai.peak) {
+      const sh = b.shrines.find(s => s.active);
+      if (sh) { setMove(sh.x - me.x, sh.y - me.y); return finish(); }
+    }
+    if (!target) { setMove(-me.x, -me.y); return finish(); }
+    const d = Math.hypot(target.x - me.x, target.y - me.y);
+    const dir = norm(target.x - me.x, target.y - me.y);
+    out.ax = dir.x; out.ay = dir.y;
+    if (d > 220) setMove(dir.x, dir.y);
+    else setMove(dir.x * 0.25 - dir.y * ai.strafe * 0.5, dir.y * 0.25 + dir.x * ai.strafe * 0.5);
+    if ((me.cds.tac || 0) <= 0 && (me.hp / me.maxHp < 0.78 || d < 320)) act('tac', dir.x, dir.y);
+    const canS = s => { const ch = me.bossCharges && me.bossCharges[s]; return ch ? (ch.cur > 0 && me.cds[s] <= 0) : me.cds[s] <= 0; };
+    if (canS('s3') && d < 620) act('s3', dir.x * Math.min(d, 480), dir.y * Math.min(d, 480));
+    else if (canS('s2') && d < 520) act('s2', dir.x * Math.min(d, 420), dir.y * Math.min(d, 420));
+    else if (canS('s1') && d < 620) act('s1', dir.x * Math.min(d, 480), dir.y * Math.min(d, 480));
+    else if (me.cds.basic <= 0 && d < 560) act('basic', dir.x, dir.y);
+    return finish();
+  }
+
+  if (ai.peak) {
+    for (const z of w.zones) {
+      if ((z.kind === 'collapseStrike' || z.kind === 'doomLeap' || z.kind === 'soulDrain') && z.team === 0) {
+        if (Math.hypot(me.x - z.x, me.y - z.y) < z.r + me.radius + 30) {
+          const away = norm(me.x - z.x, me.y - z.y);
+          setMove(away.x || 1, away.y);
+          return finish();
+        }
+      }
+    }
+  }
+  if (me.hp / me.maxHp < 0.28 && !me.inSafe) {
+    setMove(-1640 - me.x, 1640 - me.y);
+    if ((me.cds.tac || 0) <= 0 && me.tacId === 'field_medic') act('tac', 1, 0);
+    return finish();
+  }
+  if (me.inSafe && me.hp / me.maxHp < 0.85) { out.mx = 0; out.my = 0; return finish(); }
+
+  const nearPu = b.powerups.find(pu => Math.hypot(pu.x - me.x, pu.y - me.y) < 420);
+  if (nearPu) { setMove(nearPu.x - me.x, nearPu.y - me.y); return finish(); }
+
+  if (b.core.unlocked && w.time >= b.core.shieldUntil && w.time >= b.core.relockUntil && ai.slot % 2 === 1) {
+    const py = b.pylons.find(p => w.time >= p.cdUntil && w.time >= b.pylonGlobalLockUntil);
+    if (py) { setMove(py.x - me.x, py.y - me.y); return finish(); }
+  }
+
+  if (b.ciphersDone < 6 && (ai.slot === 1 || (b.tier.slayers >= 4 && ai.slot === 3))) {
+    const ci = b.ciphers.filter(c => !c.done && !c.locked).sort((a, c) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(c.x - me.x, c.y - me.y))[0];
+    if (ci) {
+      const dc = Math.hypot(ci.x - me.x, ci.y - me.y);
+      if (dc > 90) setMove(ci.x - me.x, ci.y - me.y);
+      else { out.mx = 0; out.my = 0; }
+      const nearFoe = w.units.find(u => u.teamId === 0 && !u.dead && !u.reconHidden && Math.hypot(u.x - me.x, u.y - me.y) < 520);
+      if (nearFoe) {
+        const dir = norm(nearFoe.x - me.x, nearFoe.y - me.y);
+        out.ax = dir.x; out.ay = dir.y;
+        if (me.cds.basic <= 0) act('basic', dir.x, dir.y);
+        if (me.cds.s1 <= 0) act('s1', dir.x, dir.y);
+      }
+      return finish();
+    }
+  }
+
+  const bossU = w.units.find(u => u.isBossHero && !u.dead && !u.reconHidden);
+  const target = bossU || w.units.find(u => u.teamId === 0 && !u.dead && !u.reconHidden) || null;
+  if (!target) {
+    const ci = b.ciphers.find(c => !c.done && !c.locked);
+    if (ci) setMove(ci.x - me.x, ci.y - me.y);
+    return finish();
+  }
+  const d = Math.hypot(target.x - me.x, target.y - me.y);
+  const dir = norm(target.x - me.x, target.y - me.y);
+  out.ax = dir.x; out.ay = dir.y;
+  const prefDist = (me.heroId === 'liehe' || me.heroId === 'shenglv' || me.heroId === 'shengshe' || me.heroId === 'xinglv') ? 430 : 180;
+  if (d > prefDist + 60) setMove(dir.x, dir.y);
+  else if (d < prefDist - 80) setMove(-dir.x, -dir.y);
+  else setMove(-dir.y * ai.strafe * 0.6, dir.x * ai.strafe * 0.6);
+
+  if ((me.cds.tac || 0) <= 0 && d < 580) act('tac', dir.x, dir.y);
+  if (me.cds.s3 <= 0 && d < 660) act('s3', dir.x, dir.y);
+  else if (me.cds.s1 <= 0 && d < 620) act('s1', dir.x, dir.y);
+  else if (me.cds.s2 <= 0 && d < 520) act('s2', dir.x, dir.y);
+  else if (me.cds.basic <= 0 && d < 620) act('basic', dir.x, dir.y);
+  return finish();
 }

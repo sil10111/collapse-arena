@@ -99,3 +99,34 @@ export function brushAt(map, x, y) {
   return -1;
 }
 export const DEFAULT_MAP = 'shatterRing';
+
+// Boss 讨伐专属大地图「崩塌圣坛」：半径 2100（直径 4200），双圈对称立柱 + 4 片外围隐身草丛 + 3 类可互动机关
+MAPS.bossArena = {
+  id: 'bossArena',
+  name: '崩塌圣坛',
+  radius: 2100,
+  center: { x: 0, y: 0 },
+  sanctuary: { x: -1640, y: 1640, r: 340, gateHalfW: 120 },
+  spawns: [{ x: 0, y: 0 }, { x: 0, y: 1480 }],
+  spawnSpacing: 110,
+  pillars: [
+    ...Array.from({ length: 6 }, (_, i) => {
+      const a = (i * 60) * Math.PI / 180;
+      return { x: Math.round(Math.cos(a) * 780), y: Math.round(Math.sin(a) * 780), r: 68 };
+    }),
+    ...Array.from({ length: 6 }, (_, i) => {
+      const a = (i * 60 + 30) * Math.PI / 180;
+      return { x: Math.round(Math.cos(a) * 1520), y: Math.round(Math.sin(a) * 1520), r: 76 };
+    }),
+  ],
+  brush: [
+    { x: 0, y: -1580, rx: 165, ry: 72, a: 0 },
+    { x: 0, y: 1580,  rx: 165, ry: 72, a: 0 },
+    { x: -1580, y: 0, rx: 72, ry: 165, a: 0 },
+    { x: 1580,  y: 0, rx: 72, ry: 165, a: 0 },
+  ],
+  wallSlamMinSpeed: 350,
+  shrink: [{ from: 0, to: 1e9, r0: 2100, r1: 2100, dps: 0 }],
+  zoneTickInterval: 0.5,
+  rune: { name: '锋芒符文', spawnAt: 1e9, x: 0, y: 0, pickupRadius: 40, duration: 8, dmgBonus: 0.15, speedBonus: 0.12 },
+};

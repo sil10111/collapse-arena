@@ -3,6 +3,7 @@ import { LANE } from '../config/lane.js';
 import { JUNGLE } from '../config/jungle.js';
 import { LANE5, JUNGLE5, RIFT } from '../config/rift.js';
 
+export { isBossMode, bossTierOf } from '../config/bossMode.js';
 export const isLaneMode = mode => mode === '3v3' || mode === '5v5';
 export const teamSize = mode => (mode === '5v5' ? 5 : mode === '3v3' ? 3 : 1);
 export const laneCfgOf = mode => (mode === '5v5' ? LANE5 : LANE);

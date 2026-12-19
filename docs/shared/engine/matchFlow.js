@@ -1,5 +1,9 @@
 // 对局流程：准备阶段 -> 倒计时 -> 回合（缩圈/符文/判定） -> 结算 -> 强化选择 -> ... -> BO3 结束
-import { isLaneMode } from './mode.js';
+import { isLaneMode, isBossMode } from './mode.js';
+import { BOSS_MODE } from '../config/bossMode.js';
+import { initBossMatch, bossSpawnFor, applyBossUnit, spawnBossMapEntities } from './bossMode.js';
+import { TACTICAL_BY_ID } from '../config/bossMode.js';
+import { canPickHero } from '../config/heroes/index.js';
 import { DT, TICK_RATE, emit } from './core.js';
 import { HEROES, DEFAULT_HERO } from '../config/heroes/index.js';
 import { SPELLS, DEFAULT_SPELL } from '../config/spells.js';
@@ -35,20 +39,22 @@ export function initMatch(w, opts = {}) {
   }));
   w.inputs = w.players.map(() => null);
   w.match = {
-    mode: opts.mode || '1v1', bo: normBestOf(opts.bestOf), need: (normBestOf(opts.bestOf) + 1) / 2, phase: 'prep', phaseT: RULES.prepTime, round: 0, roundTicks: 0, roundTime: 0,
+    mode: opts.mode || '1v1', bo: normBestOf(opts.bestOf), need: isBossMode(opts.mode) ? 1 : (normBestOf(opts.bestOf) + 1) / 2, phase: 'prep', phaseT: RULES.prepTime, round: 0, roundTicks: 0, roundTime: 0,
     wins: [0, 0], lastWinner: -1, winner: -1, endReason: '', ties: 0,
     zoneR: w.map.radius, rune: { state: 'pending', x: w.map.rune.x, y: w.map.rune.y },
   };
+  if (isBossMode(w.match.mode)) initBossMatch(w, opts);
 }
 
-export function setPrep(w, slot, { heroId, passiveId, spellId, ready } = {}) {
+export function setPrep(w, slot, { heroId, passiveId, spellId, tacId, ready } = {}) {
   const p = w.players[slot];
   if (!p || w.match.phase !== 'prep') return false;
-  if (heroId && HEROES[heroId] && heroId !== p.heroId) { p.heroId = heroId; p.passiveId = null; p.ready = false; }   // 换英雄：被动重选
+  if (heroId && canPickHero(heroId, w.match.mode, p.teamId === 0) && heroId !== p.heroId) { p.heroId = heroId; p.passiveId = null; p.ready = false; }   // 换英雄：被动重选
   const h = HEROES[p.heroId];
   if (p.passiveId && !h.passives.some(x => x.id === p.passiveId)) p.passiveId = null;
   if (passiveId && h.passives.some(x => x.id === passiveId)) p.passiveId = passiveId;
   if (spellId && SPELLS[spellId]) p.spellId = spellId;
+  if (tacId && TACTICAL_BY_ID[tacId]) p.tacId = tacId;
   if (ready !== undefined) p.ready = !!ready && !!p.passiveId;
   return true;
 }
@@ -81,13 +87,24 @@ export function startRound(w) {
   m.round++;
   w.units = []; w.projectiles = []; w.pending = []; w.zones = [];
   const perTeam = {};
+  const teamTotals = {};
+  for (const p of w.players) teamTotals[p.teamId] = (teamTotals[p.teamId] || 0) + 1;
   for (const p of w.players) {
     const idx = perTeam[p.teamId] = (perTeam[p.teamId] ?? -1) + 1;
-    const base = w.map.spawns[p.teamId % w.map.spawns.length];
-    const off = idx === 0 ? 0 : (idx % 2 ? 1 : -1) * Math.ceil(idx / 2) * w.map.spawnSpacing;
-    w.units.push(createUnit(w, p, { x: base.x, y: base.y + off }));
+    let sp;
+    if (isBossMode(m.mode)) {
+      sp = bossSpawnFor(w, p, idx, teamTotals[p.teamId]);
+    } else {
+      const base = w.map.spawns[p.teamId % w.map.spawns.length];
+      const off = idx === 0 ? 0 : (idx % 2 ? 1 : -1) * Math.ceil(idx / 2) * w.map.spawnSpacing;
+      sp = { x: base.x, y: base.y + off };
+    }
+    const u = createUnit(w, p, sp);
+    if (isBossMode(m.mode)) applyBossUnit(w, u, p);
+    w.units.push(u);
     w.inputs[p.slot] = null;
   }
+  if (isBossMode(m.mode)) spawnBossMapEntities(w);
   m.roundTicks = 0; m.roundTime = 0;
   m.zoneR = w.map.radius;
   if (isLaneMode(m.mode)) { initLane(w); for (const p of w.players) applyItems(w, p); }
@@ -113,7 +130,7 @@ export function updatePhase(w) {
       }
       break;
     case 'countdown':
-      if (m.phaseT <= 0) { m.phase = 'round'; m.phaseT = isLaneMode(m.mode) ? ECONOMY.timeLimit : RULES.roundTime; emit(w, { e: 'fight', rd: m.round }); }
+      if (m.phaseT <= 0) { m.phase = 'round'; m.phaseT = isLaneMode(m.mode) ? ECONOMY.timeLimit : isBossMode(m.mode) ? 900 : RULES.roundTime; emit(w, { e: 'fight', rd: m.round }); }
       break;
     case 'roundEnd':
       if (m.phaseT <= 0) {

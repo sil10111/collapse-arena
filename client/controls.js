@@ -291,6 +291,14 @@ export class Controls {
       el.classList.toggle('cooling', frac > 0);
       const num = el.querySelector('.sk-num');
       if (num) num.textContent = cd > 0.05 && slot !== 'basic' ? (cd >= 1 ? cd.toFixed(0) : cd.toFixed(1)) : '';
+      // Boss 模式多层充能角标（剩余层数）
+      const bc = unit.bc && unit.bc[slot];
+      let badge = el.querySelector('.sk-bc');
+      if (bc && bc[1] > 1) {
+        if (!badge) { badge = document.createElement('span'); badge.className = 'sk-bc'; el.appendChild(badge); }
+        badge.textContent = String(bc[0]);
+        badge.classList.toggle('empty', bc[0] === 0);
+      } else if (badge) badge.remove();
     }
   }
 

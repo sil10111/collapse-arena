@@ -15,6 +15,8 @@ import { HERO2_KINDS, startHero2, updateCast2, stepDart, dartJump, ramSweep, sky
 import { HERO3_KINDS, BASIC3, PROJ3, startHero3, updateCast3, pounceSweep, pounceLand, basicBonus3, basicAfter3, basicCdMult3, dmgMult3, onKill3, fireBasic3, stepProj3, tickHero3 } from './heroes3.js';
 import { HERO4_KINDS, BASIC4, PROJ4, startHero4, updateCast4, fireBasic4, stepProj4, tickHero4, dashEnd4, hero4CastPassive, projSpeedMult4, onDamaged4, updateHeroes4 } from './heroes4.js';
 import { HERO5_KINDS, BASIC5, PROJ5, webSwing5, startHero5, updateCast5, fireBasic5, stepProj5, tickHero5, dashSweep5, dashEnd5, basicCdMult5, dmgMult5, onKill5 } from './heroes5.js';
+import { rScale, consumeBossCharge, tickBossCharges, bossCdrMult, bossAsMult, bossDamageMult, bossAfterDamage, onCrystalDestroyed, onWallDestroyed, castBossTactical, switchReconDrone, inSanctuary } from './bossMode.js';
+import { BOSS_HERO_KINDS, BASIC_BOSS, PROJ_BOSS, startBossHero, updateCastBoss, stepProjBoss, checkInterceptWall, dashSweepBoss, dashWallBoss } from './bossHeroes.js';
 import { isRefineFull, refineTick, releaseBlast, cancelCharge, launchTongue, stepTongue, doSpit, flameTick, flameSteer, cleanupUnit, isSwallowed } from './tuntian.js';
 
 export const SLOTS = ['basic', 's1', 's2', 's3', 'sp'];
@@ -44,6 +46,9 @@ export function consumeInputs(w) {
           if (seq <= p.lastSeq) continue;
           p.lastSeq = seq;
           if (act.slot === 'rc') { startRecall(w, u); continue; }   // 3v3 回城
+          if (act.slot === 'tac') { castBossTactical(w, u); continue; }
+          if (act.slot === 'dtab' && u.isBossHero) { switchReconDrone(w, 'next'); continue; }
+          if (/^d[0-4]$/.test(act.slot) && u.isBossHero) { switchReconDrone(w, +act.slot[1]); continue; }
           if (!SLOTS.includes(act.slot)) continue;
           const ph = act.ph === 'down' || act.ph === 'up' || act.ph === 'cancel' ? act.ph : undefined;
           if (ph === 'up' || ph === 'cancel') { chargeSignal(w, u, act.slot, ph); continue; }
@@ -96,13 +101,14 @@ export function cooldownFor(u, slot, sk) {
   if (slot === 's3') cd = Math.max(0.5, cd - augVal(u, 'beamMaster', 'cdReduce'));
   if (slot === 'basic' && u.aegis) cd /= 1 + heroOf(u).skills[0].atkSpeed;
   if (slot === 'basic' && u.istat && u.istat.as) cd /= 1 + u.istat.as;
-  if (slot === 'basic') cd *= basicCdMult3(u) * basicCdMult5(u);                                    // 噬血利爪：低血攻速           // 装备攻速     // 圣盾未破：攻速 +35%
+  if (slot === 'basic') cd = cd * basicCdMult3(u) * basicCdMult5(u) / bossAsMult(u, u.lastTime || 0);                                    // 噬血利爪：低血攻速           // 装备攻速     // 圣盾未破：攻速 +35%
   return cd;
 }
 
 /** 尝试开始一次施法；成功返回 true */
 export function tryStart(w, u, slot, ax, ay, ph) {
-  if (u.dead || isSwallowed(u)) return false;            // 被吞入体内 / 吐出飞行中：无法行动
+  if (u.dead || u.reconHidden || isSwallowed(u)) return false;
+  if (slot === 'tac') return castBossTactical(w, u);
   if (slot === 'sp') return castSpell(w, u, ax, ay);      // 小技能不占用施法槽，可在技能前摇中释放
   const sk = skillOf(u, slot);
   if (!sk) return false;
@@ -116,7 +122,9 @@ export function tryStart(w, u, slot, ax, ay, ph) {
     if (!(u.cast.slot === 'basic' && u.cast.phase === 'recovery' && slot !== 'basic')) return false;
     u.cast = null;
   }
-  if (u.cds[slot] > 1e-6 && !w.debug.infiniteCd) return false;
+  const bCh = u.bossCharges && u.bossCharges[slot];
+  if (bCh) { if ((bCh.cur <= 0 || u.cds[slot] > 1e-6) && !w.debug.infiniteCd) return false; }
+  else if (u.cds[slot] > 1e-6 && !w.debug.infiniteCd) return false;
   if (slot === 'basic' ? !f.canAttack : !f.canCast) return false;
   if ((sk.kind === 'dashStrike' || sk.kind === 'leap') && !f.canDash) return false;
   if (sk.kind === 'flameBreath' && !(u.resource >= sk.cost - 1e-6)) return false;   // 炼化不足 1 格
@@ -129,12 +137,13 @@ export function tryStart(w, u, slot, ax, ay, ph) {
   u.facing = Math.atan2(dir.y, dir.x);
   const cd = cooldownFor(u, slot, sk);
   const kind = slot === 'basic' ? 'basic' : sk.kind;
-  if (HERO2_KINDS.has(kind)) return startHero2(w, u, slot, sk, dir, ax, ay, cd);
-  if (HERO3_KINDS.has(kind)) return startHero3(w, u, slot, sk, dir, ax, ay, cd);
-  if (HERO4_KINDS.has(kind)) return startHero4(w, u, slot, sk, dir, ax, ay, cd);
-  if (HERO5_KINDS.has(kind)) return startHero5(w, u, slot, sk, dir, ax, ay, cd);
-  if (kind !== 'chargeBlast') { u.cds[slot] = w.debug.infiniteCd ? 0 : cd; }   // 蓄力技能在松手时进入冷却
-  u.cdMax[slot] = cd;
+  if (BOSS_HERO_KINDS.has(kind)) { const ok = startBossHero(w, u, slot, sk, dir, ax, ay, cd); if (ok && bCh) consumeBossCharge(w, u, slot, u.cdMax[slot] || cd); return ok; }
+  if (HERO2_KINDS.has(kind)) { const ok = startHero2(w, u, slot, sk, dir, ax, ay, cd); if (ok && bCh) consumeBossCharge(w, u, slot, u.cdMax[slot] || cd); return ok; }
+  if (HERO3_KINDS.has(kind)) { const ok = startHero3(w, u, slot, sk, dir, ax, ay, cd); if (ok && bCh) consumeBossCharge(w, u, slot, u.cdMax[slot] || cd); return ok; }
+  if (HERO4_KINDS.has(kind)) { const ok = startHero4(w, u, slot, sk, dir, ax, ay, cd); if (ok && bCh) consumeBossCharge(w, u, slot, u.cdMax[slot] || cd); return ok; }
+  if (HERO5_KINDS.has(kind)) { const ok = startHero5(w, u, slot, sk, dir, ax, ay, cd); if (ok && bCh) consumeBossCharge(w, u, slot, u.cdMax[slot] || cd); return ok; }
+  if (bCh) consumeBossCharge(w, u, slot, cd);
+  else { if (kind !== 'chargeBlast') { u.cds[slot] = w.debug.infiniteCd ? 0 : cd; } u.cdMax[slot] = cd; }
   if (kind === 'chargeBlast') {
     u.cast = { slot, kind, phase: 'charge', t: 0, windup: 0, ax: dir.x, ay: dir.y, moveMult: sk.chargeMoveMult, hit: [], refunded: false, countered: false, release: ph !== 'down' };
     emit(w, { e: 'cast', u: u.id, slot, ax: round2(dir.x), ay: round2(dir.y) });
@@ -172,6 +181,7 @@ export function tickUnitTimers(w, u, dt) {
   if (hasAug(u, 'quickCast')) rate *= 1 + AUGMENT_BY_ID.quickCast.rate;
   if (u.istat && u.istat.cdr) rate *= 1 + u.istat.cdr;                    // 装备技能急速
   if (u.statuses.some(s => s.type === 'blueBuff')) rate *= 1 + JUNGLE.buffs.blueBuff.haste;   // 秘法共鸣：技能急速
+  rate *= bossCdrMult(u);
   const fr = u.statuses.some(s => s.type === 'frenzy') ? 1 + SPELLS.frenzy.haste : 1;   // 狂暴：冷却加速
   for (const s of SLOTS) {
     if (s === 'basic') u.cds[s] = Math.max(0, u.cds[s] - dt * fr);
@@ -180,7 +190,9 @@ export function tickUnitTimers(w, u, dt) {
   if (u.heroId === 'yesuo' || u.heroId === 'panyue') tickHero2(w, u, dt, rate * fr, u.heroId === 'yesuo' ? cooldownFor(u, 's1', skillOf(u, 's1')) : 0);
   tickHero3(w, u);
   tickHero4(w, u);
+  u.lastTime = w.time;
   tickHero5(w, u, dt);
+  tickBossCharges(w, u, dt, rate * fr);
   refineTick(w, u, dt);
   aegisTick(w, u, dt);
   if (u.combo.timer > 0) { u.combo.timer -= dt; if (u.combo.timer <= 0) { u.combo.timer = 0; u.combo.idx = 0; } }
@@ -242,7 +254,7 @@ export function updateCasts(w) {
       case 'piercingWave':
         if (c.phase === 'windup' && c.t >= c.windup - 1e-9) {
           c.phase = 'recovery';
-          w.projectiles.push({ id: w.nextId++, kind: 'wave', slot: c.slot, team: u.teamId, owner: u.id, x: u.x, y: u.y, dirX: c.ax, dirY: c.ay, speed: sk.speed, range: sk.range + augVal(u, 'swordQi', 'rangeBonus'), width: sk.width, travel: 0, hit: [] });
+          w.projectiles.push({ id: w.nextId++, kind: 'wave', slot: c.slot, team: u.teamId, owner: u.id, x: u.x, y: u.y, dirX: c.ax, dirY: c.ay, speed: sk.speed, range: (sk.range + augVal(u, 'swordQi', 'rangeBonus')) * rScale(u), width: sk.width * rScale(u), travel: 0, hit: [] });
           emit(w, { e: 'wave', u: u.id });
         } else if (c.phase === 'recovery' && c.t >= c.windup + (sk.recovery || 0.1) - 1e-9) u.cast = null;
         break;
@@ -261,7 +273,7 @@ export function updateCasts(w) {
         if (u.cast === c && c.t >= sk.dur - 1e-9) { u.cast = null; emit(w, { e: 'flameEnd', u: u.id }); }
         break;
       }
-      default: if (!updateCast2(w, u, c, sk) && !updateCast3(w, u, c, sk) && !updateCast4(w, u, c, sk) && !updateCast5(w, u, c, sk)) u.cast = null;
+      default: if (BOSS_HERO_KINDS.has(c.kind)) { if (c.phase === 'windup' && c.t >= c.windup - 1e-9) updateCastBoss(w, u, c, sk); else if (c.phase === 'recovery' && c.t >= c.windup - 1e-9) u.cast = null; } else if (!updateCast2(w, u, c, sk) && !updateCast3(w, u, c, sk) && !updateCast4(w, u, c, sk) && !updateCast5(w, u, c, sk)) u.cast = null;
     }
   }
 }
@@ -288,7 +300,7 @@ function doBasicHit(w, u, c) {
   if (BASIC5.has(b.kind)) { fireBasic5(w, u, c); return; }
   const nh = b.hits.length, idx = u.combo.idx % nh, last = idx === nh - 1;
   const pas = passiveOf(u);
-  const range = b.range + (stillWaterShielded(u) ? pas.rangeBonus : 0) + augVal(u, 'bladeDance', 'rangeBonus');
+  const range = (b.range + (stillWaterShielded(u) ? pas.rangeBonus : 0) + augVal(u, 'bladeDance', 'rangeBonus')) * rScale(u);
   let dmg = b.hits[idx] * (1 + augVal(u, 'bladeDance', 'basicDmg'));
   if (last && hasAug(u, 'swiftBlade')) dmg += AUGMENT_BY_ID.swiftBlade.thirdBonus;
   const aiBonus = afterimageBonus(w, u);
@@ -368,6 +380,7 @@ export function dealDamage(w, src, t, base, type, opt = {}) {
   let amt = Number.isFinite(base) ? base : 0;
   if (src) amt *= damageMultOf(w, src, t);
   if (src && src.istat) amt *= 1 + (type === 'magic' ? src.istat.ap : type === 'phys' ? src.istat.ad : 0);   // 装备伤害
+  amt = bossDamageMult(w, src, t, amt, type, opt);
   if (type !== 'true') amt *= t.flags.damageTakenMult;
   if (type === 'phys' && t.istat) amt *= 1 - t.istat.armor;            // 装备护甲
   if (type === 'magic') amt *= 1 - clamp((t.resist || 0) + (t.istat ? t.istat.mr : 0), 0, 0.9);      // 法术伤害：法抗减免
@@ -388,6 +401,7 @@ export function dealDamage(w, src, t, base, type, opt = {}) {
   }
   t.hp = Math.max(0, t.hp - amt);
   onDamaged4(w, t, amt + absorbed, opt);
+  bossAfterDamage(w, src, t, amt + absorbed, type, opt);
   t.lastDamagedAt = w.time;
   t.stillArmed = true;
   if (src) src.stats.dmg += amt + absorbed;
@@ -431,6 +445,8 @@ function kill(w, t, src) {
   if (t.npc) emit(w, { e: 'ndeath', k: t.mt || t.kind, tm: t.teamId, x: Math.round(t.x), y: Math.round(t.y) });
   else emit(w, { e: 'death', u: t.id, s: src ? src.id : 0, x: Math.round(t.x), y: Math.round(t.y) });
   onKill3(w, t, src); onKill5(w, src, t);
+  if (t.kind === 'crystal') onCrystalDestroyed(w, t, src);
+  if (t.kind === 'wall') onWallDestroyed(w, t, src);
   if (w.fx.onKill) w.fx.onKill(w, t, src);
 }
 
@@ -438,6 +454,7 @@ function kill(w, t, src) {
 export function dashSweep(w, u, x0, y0, x1, y1, d) {
   if (d.ram) { ramSweep(w, u, x0, y0, x1, y1, d); return; }
   if (d.pounce) { pounceSweep(w, u, x0, y0, x1, y1, d); return; }
+  if (d.kind === 'rampageCharge') { dashSweepBoss(w, u, d); return; }
   if (d.swing || d.yinDash) { dashSweep5(w, u, x0, y0, x1, y1, d); return; }
   const c = d.cast;
   if (!c) return;
@@ -459,6 +476,7 @@ export function onDashEnd(w, u, interrupted, d) {
   if (d.sky) skyLand(w, u, d);
   if (d.pounce) pounceLand(w, u, d);
   if (d.glide) { dashEnd4(w, u, d); if (u.cast && u.cast === d.cast) u.cast = null; }
+  if (d.kind === 'rampageCharge' && d.hitWall) dashWallBoss(w, u, d);
   if (d.slide || d.swing || d.yinDash) dashEnd5(w, u, d);
   if (d.kind === 's1') {
     if (u.cast && u.cast === d.cast) u.cast = null;
@@ -489,6 +507,22 @@ export function onWallSlam(w, u, f, h, speed) {
 export function updateProjectiles(w) {
   const keep = [];
   for (const p of w.projectiles) {
+    // 图外安全庇护所：Boss 阵营弹道进入安全区立即消散
+    if (w.map.sanctuary && p.team === 0 && inSanctuary(p.x, p.y)) { emit(w, { e: 'projEnd', id: p.id, x: Math.round(p.x), y: Math.round(p.y), b: 1 }); continue; }
+    // 铁壁力场拦截盾：拦截所有敌方弹道
+    if (checkInterceptWall(w, p, p.x, p.y)) { emit(w, { e: 'projEnd', id: p.id, x: Math.round(p.x), y: Math.round(p.y), b: 1 }); continue; }
+    if (PROJ_BOSS.has(p.kind)) {
+      const owner = getUnit(w, p.owner);
+      const step = p.speed * DT;
+      const x0 = p.x, y0 = p.y;
+      p.x += p.dirX * step; p.y += p.dirY * step; p.travel += step;
+      let dead = p.travel >= p.range - 1e-6 || checkInterceptWall(w, p, x0, y0);
+      if (!dead) { for (const pl of w.map.pillars) if (Math.hypot(p.x - pl.x, p.y - pl.y) <= pl.r) { if (pl.wallId !== undefined && owner) { const wu = w.units.find(x => x.kind === 'wall' && x.wallId === pl.wallId && !x.dead); if (wu) dealDamage(w, owner, wu, p.dmg || 60, 'phys', { kind: 'proj' }); } dead = true; break; } }
+      if (!dead && owner && stepProjBoss(w, p, owner)) dead = true;
+      if (dead) emit(w, { e: 'projEnd', id: p.id, x: Math.round(p.x), y: Math.round(p.y), b: 1 });
+      else keep.push(p);
+      continue;
+    }
     if (p.kind === 'dart') { if (stepDart(w, p)) keep.push(p); continue; }
     if (PROJ3.has(p.kind)) { if (stepProj3(w, p)) keep.push(p); continue; }
     if (PROJ4.has(p.kind)) { if (stepProj4(w, p)) keep.push(p); continue; }

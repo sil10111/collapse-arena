@@ -297,3 +297,105 @@ footer { font-size: 11px; color: #64748b; text-align: center; }
 /* v1.14 14 名英雄：桌面/iPad 5 列×3 行，手机横屏 7 列×2 行，确保零溢出且底部准备按钮完整可见 */
 .hero-pick { grid-template-columns: repeat(5, minmax(0, 1fr)); max-width: 760px; }
 @media (max-height: 430px) { .hero-pick { grid-template-columns: repeat(7, minmax(0, 1fr)); max-width: 780px; gap: 3px; } .hcard { padding: 2px 4px 2px 3px; gap: 3px; } .hcard svg { width: 16px; height: 16px; } .hcard b { font-size: 10.5px; } }
+
+/* ==================== v1.15 Boss 讨伐模式样式（三端 844x390 / 1180x820 / 1440x860 零溢出零重叠） ==================== */
+#m-boss { border-color: rgba(255,42,75,0.45); background: linear-gradient(180deg, rgba(45,12,24,0.85), rgba(15,23,42,0.92)); }
+#m-boss .seg button { font-size: 11px; padding: 5px 4px; }
+.modes { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+@media (max-height: 430px) {
+  .lobby-inner { padding: 8px 12px; gap: 6px; max-height: 100vh; overflow-y: auto; }
+  .brand h1 { font-size: 20px; }
+  .brand p { display: none; }
+  .modes { grid-template-columns: repeat(5, minmax(150px, 1fr)); gap: 6px; overflow-x: auto; padding-bottom: 4px; }
+  .mode { padding: 8px; gap: 5px; }
+  .mode h2 { font-size: 13px; }
+  .mode p { font-size: 10px; line-height: 1.25; }
+  .mode .btn { padding: 6px 8px; font-size: 11px; }
+  .mode .seg button { padding: 4px 2px; font-size: 10px; }
+}
+
+/* 17 英雄选人网格（Boss 专属 / 清除者专属 置顶徽章） */
+.hero-pick.boss-pick { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
+.hcard .ex-tag { position: absolute; top: 2px; right: 3px; font-size: 9px; font-weight: 700; padding: 1px 4px; border-radius: 4px; line-height: 1.2; }
+.hcard.ex-boss { border-color: rgba(255,42,75,0.65); }
+.hcard.ex-boss .ex-tag { background: rgba(255,42,75,0.85); color: #fff; }
+.hcard.ex-cleaner { border-color: rgba(52,211,153,0.65); }
+.hcard.ex-cleaner .ex-tag { background: rgba(16,185,129,0.88); color: #052e16; }
+.hcard { position: relative; }
+.tac-pick { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.tac-card { flex: 1; min-width: 110px; padding: 5px 8px; border-radius: 8px; border: 1px solid rgba(148,163,184,0.28); background: rgba(15,23,42,0.75); color: #e2e8f0; text-align: left; cursor: pointer; font-size: 11px; }
+.tac-card.sel { border-color: #fbbf24; background: rgba(251,191,36,0.16); }
+.tac-card b { display: block; font-size: 12px; color: #fde047; }
+.tac-card small { display: block; font-size: 10px; color: #94a3b8; line-height: 1.25; }
+@media (max-height: 430px) {
+  .hero-pick.boss-pick { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 3px; }
+  .hero-pick.boss-pick .hcard { padding: 3px 4px; gap: 3px; }
+  .hero-pick.boss-pick .hcard b { font-size: 10px; }
+  .hero-pick.boss-pick .hcard .ex-tag { display: none; }
+  .tac-pick { margin-top: 3px; gap: 4px; }
+  .tac-card { padding: 3px 6px; min-width: 90px; }
+  .tac-card small { display: none; }
+}
+
+/* 顶部 Boss 巨型血条 HUD */
+#boss-hud { position: fixed; top: 44px; left: 50%; transform: translateX(-50%); z-index: 18; width: min(520px, 68vw); pointer-events: none; background: rgba(10,14,26,0.82); border: 1px solid rgba(255,42,75,0.45); border-radius: 10px; padding: 5px 10px; backdrop-filter: blur(6px); }
+.bh-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; color: #e2e8f0; flex-wrap: wrap; }
+.bh-name b { font-size: 13px; color: #fff; }
+.bh-name em { font-style: normal; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; margin-left: 4px; background: rgba(251,191,36,0.2); color: #fde047; }
+.bh-name em.ph-2 { background: rgba(249,115,22,0.35); color: #fdba74; }
+.bh-name em.ph-3 { background: rgba(255,42,75,0.65); color: #fff; }
+.bh-stats { font-size: 10px; color: #94a3b8; }
+.bh-meta { display: flex; gap: 4px; align-items: center; }
+.bh-tag { font-size: 10px; padding: 1px 5px; border-radius: 4px; background: rgba(56,189,248,0.16); color: #bae6fd; font-weight: 600; }
+.bh-tag.warn { background: rgba(251,191,36,0.25); color: #fde047; }
+.bh-bar { position: relative; height: 14px; background: rgba(30,41,59,0.9); border-radius: 7px; overflow: hidden; margin-top: 4px; border: 1px solid rgba(255,42,75,0.35); }
+.bh-bar i { display: block; height: 100%; background: linear-gradient(90deg, #e11d48, #fb923c); transition: width 0.1s linear; }
+.bh-bar span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px #000; }
+.bh-roster { display: flex; gap: 4px; margin-top: 3px; justify-content: center; flex-wrap: wrap; }
+.bh-chip { font-size: 10px; padding: 1px 6px; border-radius: 4px; background: rgba(30,41,59,0.85); color: #94a3b8; border: 1px solid rgba(148,163,184,0.25); }
+.bh-chip.rev { color: #6ee7b7; border-color: rgba(52,211,153,0.45); }
+.bh-chip.dead { color: #fda4af; border-color: rgba(244,63,94,0.5); }
+@media (max-height: 430px) {
+  #boss-hud { top: 32px; width: min(440px, 60vw); padding: 3px 7px; }
+  .bh-bar { height: 11px; margin-top: 2px; }
+  .bh-stats { display: none; }
+}
+
+/* Boss 多层技能充能角标 */
+.sk-bc { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: #fbbf24; color: #09090b; font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center; border: 1.5px solid #0f172a; box-shadow: 0 1px 4px rgba(0,0,0,0.6); pointer-events: none; }
+.sk-bc.empty { background: #475569; color: #cbd5e1; }
+
+/* 专属战术小技能按钮（#btn-tac，快捷键 F） */
+.sk-tac { position: fixed; right: 224px; bottom: 26px; z-index: 22; width: 52px; height: 52px; border-radius: 50%; border: 2px solid #fbbf24; background: rgba(15,23,42,0.88); color: #fde047; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,0.5); }
+.sk-tac.cooling { opacity: 0.55; border-color: #64748b; }
+.sk-tac .sk-num { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; color: #fff; text-shadow: 0 1px 3px #000; }
+.sk-tac .sk-lbl { position: absolute; bottom: -16px; font-size: 11px; font-weight: 700; color: #fde047; white-space: nowrap; text-shadow: 0 1px 2px #000; }
+@media (max-height: 430px) { .sk-tac { right: 192px; bottom: 18px; width: 44px; height: 44px; } }
+
+/* 1~5 号侦察机器人切换条 */
+#drone-bar { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 24; display: flex; align-items: center; gap: 5px; background: rgba(15,23,42,0.88); border: 1px solid rgba(255,42,75,0.55); border-radius: 10px; padding: 5px 10px; }
+.dr-lbl { font-size: 11px; color: #fda4af; font-weight: 700; margin-right: 4px; }
+.dr-btn { min-width: 32px; height: 28px; padding: 0 7px; border-radius: 6px; border: 1px solid rgba(255,42,75,0.4); background: rgba(30,41,59,0.9); color: #e2e8f0; font-size: 12px; font-weight: 700; cursor: pointer; }
+.dr-btn.on { background: #e11d48; border-color: #fde047; color: #fff; }
+.dr-btn.dead { opacity: 0.45; }
+
+/* 定时双端三选一增益浮层 */
+#boss-buff-ui { position: fixed; inset: 0; z-index: 42; display: flex; align-items: center; justify-content: center; background: rgba(4,8,18,0.55); backdrop-filter: blur(3px); padding: 12px; }
+.bb-box { width: min(640px, 94vw); background: rgba(15,23,42,0.96); border: 1.5px solid rgba(251,191,36,0.55); border-radius: 14px; padding: 12px 14px; box-shadow: 0 12px 40px rgba(0,0,0,0.65); }
+.bb-title { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-size: 14px; color: #fde047; }
+.bb-title span { font-size: 12px; color: #94a3b8; }
+.bb-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.bb-card { text-align: left; padding: 10px; border-radius: 10px; border: 1px solid rgba(148,163,184,0.3); background: rgba(30,41,59,0.85); color: #e2e8f0; cursor: pointer; transition: transform 0.12s, border-color 0.12s; }
+.bb-card:hover { transform: translateY(-2px); border-color: #fbbf24; }
+.bb-card.boss { border-color: rgba(255,42,75,0.55); background: linear-gradient(180deg, rgba(60,15,28,0.85), rgba(20,16,30,0.9)); }
+.bb-card.slayer { border-color: rgba(52,211,153,0.5); background: linear-gradient(180deg, rgba(12,45,38,0.85), rgba(15,23,42,0.9)); }
+.bb-h { display: flex; justify-content: space-between; align-items: center; gap: 4px; margin-bottom: 5px; }
+.bb-h b { font-size: 13px; color: #fff; }
+.bb-tag { font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; background: rgba(251,191,36,0.22); color: #fde047; white-space: nowrap; }
+.bb-card p { font-size: 11px; line-height: 1.4; color: #cbd5e1; margin: 0; }
+@media (max-height: 430px) {
+  .bb-box { padding: 8px 10px; }
+  .bb-title { margin-bottom: 6px; font-size: 12px; }
+  .bb-card { padding: 7px; }
+  .bb-card p { font-size: 10px; line-height: 1.3; }
+}
