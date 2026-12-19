@@ -546,6 +546,7 @@ function handleEvents(v, evs) {
       }
       case 'dragonSoon': toast(s.five ? '风暴龙王将在 ' + e.s + ' 秒后于下方龙坑苏醒' : '龙王将在 ' + e.s + ' 秒后于中央龙坑苏醒'); break;
       case 'heraldSoon': toast('裂谷先锋将在 ' + e.s + ' 秒后于上方先锋坑出现'); break;
+      case 'bossReap': banner('嗜血收割', 'Boss 击杀回血 +' + e.h + ' · 2.5 秒加速 · 技能冷却 -3 秒', 'lose'); break;
       case 'heraldSpawn': banner('裂谷先锋现身', '上方先锋坑 · 击杀获得「先锋破塔」', 'fight'); rnd.addFx({ type: 'ring', x: e.x || 0, y: e.y || 0, r0: 40, r1: 300, col: '#c084fc', lw: 5, dur: 900 }); break;
       case 'heraldKill': banner(e.tm === s.myTeam ? '我方击杀裂谷先锋' : '敌方击杀裂谷先锋', '先锋破塔：对防御塔 / 水晶伤害 +' + Math.round(JUNGLE5.herald.reward.siege * 100) + '% · ' + e.d + ' 秒', e.tm === s.myTeam ? 'ally' : 'enemy'); break;
       case 'bossEnrage': toast('风暴龙王进入狂暴阶段！'); riftEvent(rnd, e, v); break;

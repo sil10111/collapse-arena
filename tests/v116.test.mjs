@@ -6,7 +6,7 @@ import { createAI, aiThink, bossFillHero } from '../shared/engine/ai.js';
 import { BOSS_EXT, BOSS_MODE as BM161 } from '../shared/config/bossMode.js';
 import { BOSS_LAB, LAB_RECT_WALLS, LAB_IRON_DOORS } from '../shared/config/bossLab.js';
 import { BOSS_ONLY_HEROES, CLEANER_ONLY_HEROES } from '../shared/config/heroes/bossHeroes.js';
-import { castBossTactical } from '../shared/engine/bossMode.js';
+import { castBossTactical, onBossReap, bossDamageMult } from '../shared/engine/bossMode.js';
 import { resolveStatic, hitsRectWall } from '../shared/engine/physics.js';
 
 function startLabMatch(mode = 'boss5', opts = {}) {
@@ -166,10 +166,34 @@ test('v1.16.0: all 6 exclusive heroes + regular heroes deal real basic attack da
 test('v1.16.1: 6-8 min pacing values', () => {
   const T = BM161.tiers;
   assert.deepEqual([T.boss3.coreUnlockAt, T.boss5.coreUnlockAt, T.boss7.coreUnlockAt], [240, 280, 330]);
-  assert.deepEqual([T.boss3.hpMult, T.boss5.hpMult, T.boss7.hpMult], [4.0, 6.8, 10.5]);
+  assert.deepEqual([T.boss3.hpMult, T.boss5.hpMult, T.boss7.hpMult], [5.0, 8.5, 13.0]);
   assert.deepEqual([T.boss3.coreHp, T.boss5.coreHp, T.boss7.coreHp], [2600, 4000, 5600]);
   assert.deepEqual([T.boss3.buffInterval, T.boss5.buffInterval, T.boss7.buffInterval], [40, 42, 45]);
   assert.equal(BOSS_EXT.cipherSoloTime, 60); assert.equal(BOSS_EXT.cipherExtendSec, 25);
   assert.equal(BOSS_EXT.turretLoadTime, 3.0); assert.equal(BOSS_EXT.turretCd, 18);
-  assert.equal(BOSS_EXT.respawnBase, 10); assert.equal(BOSS_EXT.respawnMax, 14);
+  assert.equal(BOSS_EXT.respawnBase, 13); assert.equal(BOSS_EXT.respawnMax, 18);
+});
+
+test('v1.16.2: boss buff values', () => {
+  const T = BM161.tiers;
+  assert.deepEqual([T.boss3.dmgBonus, T.boss5.dmgBonus, T.boss7.dmgBonus], [0.32, 0.48, 0.65]);
+  assert.deepEqual([T.boss3.msBonus, T.boss5.msBonus, T.boss7.msBonus], [0.14, 0.18, 0.22]);
+  assert.deepEqual([T.boss3.cdrBonus, T.boss5.cdrBonus, T.boss7.cdrBonus], [0.15, 0.22, 0.28]);
+  assert.deepEqual([T.boss3.armor, T.boss5.mr, T.boss7.armor], [0.32, 0.42, 0.50]);
+  assert.equal(BM161.fiendBaseHp, 676); assert.equal(BM161.fiendBaseDmg, 73);
+});
+test('v1.16.2: boss kill reaps 8% hp + haste + cd cut', () => {
+  const w = { match: { mode: 'boss5' }, time: 100, events: [], fx: {} };
+  const boss = { id: 1, isBossHero: true, teamId: 0, maxHp: 10000, hp: 5000, cds: { s1: 5, s2: 1, s3: 0 }, statuses: [], shields: [], flags: {}, baseSpeed: 340 };
+  const victim = { id: 2, teamId: 1, npc: false };
+  try { onBossReap(w, victim, boss); } catch (e) { /* recompute may need full unit */ }
+  assert.equal(boss.hp, 5800);
+  assert.equal(boss.cds.s1, 2); assert.equal(boss.cds.s2, 0);
+  assert.ok(boss.reapUntil >= 102.5);
+});
+test('v1.16.2: +35% siege vs exposed stability core', () => {
+  const w = { match: { mode: 'boss5' }, time: 0 };
+  const core = { kind: 'stabilityCore', teamId: 1, invuln: false };
+  const src = { teamId: 0, kind: 'riftFiend' };
+  assert.ok(Math.abs(bossDamageMult(w, src, core, 100, 'phys', {}) - 135) < 1e-6);
 });

@@ -64,8 +64,8 @@ export const BOSS_MODE = {
     { id: 13, x: -1940, y: 0,     r: 82, seal: true },
   ],
   fiendCount: 2,
-  fiendBaseHp: 520,
-  fiendBaseDmg: 56,
+  fiendBaseHp: 676,      // v1.16.2 +30%
+  fiendBaseDmg: 73,      // v1.16.2 +30%
   fiendSpeed: 315,
   // Boss 防连控与防秒杀参数
   antiCcDur: 3.5,           // 硬控结束后自动触发 3.5s 不可阻挡霸体
@@ -110,19 +110,19 @@ export const BOSS_MODE = {
   tiers: {
     boss3: {
       id: 'boss3', players: 3, slayers: 2, label: '3人 (~6分)', short: '3人',
-      hpMult: 4.0, coreUnlockAt: 240, coreHp: 2600, buffInterval: 40, dmgBonus: 0.15, msBonus: 0.08, charges: 2, tenacity: 0.45, armor: 0.26, mr: 0.26,
+      hpMult: 5.0, coreUnlockAt: 240, coreHp: 2600, buffInterval: 40, dmgBonus: 0.32, msBonus: 0.14, cdrBonus: 0.15, charges: 2, tenacity: 0.45, armor: 0.32, mr: 0.32,
       ccCap: 0.85, burstCapPct: 0.16,
       sizeMult: 1.32, rangeMult: 1.20, buffScale: 1.0, wallHp: 1200, sealWallHp: 1500, revives: 4,
     },
     boss5: {
       id: 'boss5', players: 5, slayers: 4, label: '5人 (~7分)', short: '5人',
-      hpMult: 6.8, coreUnlockAt: 280, coreHp: 4000, buffInterval: 42, dmgBonus: 0.25, msBonus: 0.12, charges: 3, tenacity: 0.60, armor: 0.35, mr: 0.35,
+      hpMult: 8.5, coreUnlockAt: 280, coreHp: 4000, buffInterval: 42, dmgBonus: 0.48, msBonus: 0.18, cdrBonus: 0.22, charges: 3, tenacity: 0.60, armor: 0.42, mr: 0.42,
       ccCap: 0.65, burstCapPct: 0.14,
       sizeMult: 1.52, rangeMult: 1.35, buffScale: 1.45, wallHp: 2200, sealWallHp: 2600, revives: 8,
     },
     boss7: {
       id: 'boss7', players: 7, slayers: 6, label: '7人 (~8分)', short: '7人',
-      hpMult: 10.5, coreUnlockAt: 330, coreHp: 5600, buffInterval: 45, dmgBonus: 0.35, msBonus: 0.16, charges: 4, tenacity: 0.75, armor: 0.44, mr: 0.44,
+      hpMult: 13.0, coreUnlockAt: 330, coreHp: 5600, buffInterval: 45, dmgBonus: 0.65, msBonus: 0.22, cdrBonus: 0.28, charges: 4, tenacity: 0.75, armor: 0.50, mr: 0.50,
       ccCap: 0.50, burstCapPct: 0.12,
       sizeMult: 1.72, rangeMult: 1.50, buffScale: 1.95, wallHp: 3400, sealWallHp: 3800, revives: 12,
     },
@@ -284,11 +284,14 @@ export const BOSS_EXT = {
   cipherCoreHealPct: 0.20,
   cipherBossDrain: 0.35,    // Boss 干扰时缓慢倒扣速率（相对 1人速率）
   // 清除者死亡复活时长：12s ~ 18s（随局时微增）
-  respawnBase: 10,
-  respawnMax: 14,
+  respawnBase: 13,
+  respawnMax: 18,
   // 非对称体型、视野与地形探索迷雾
   cleanerSizeMult: 0.88,
-  cleanerMsMult: 1.06,     // v1.16.1 清除者基础移速 +6%
+  cleanerMsMult: 1.06,
+  reapHealPct: 0.08,       // v1.16.2 嗜血收割：击杀清除者回血 8%
+  reapMsPct: 0.20, reapMsDur: 2.5, reapCdCut: 3,
+  coreSiegePct: 0.35,      // v1.16.2 攻城毁核：对暴露稳定核心 +35%     // v1.16.1 清除者基础移速 +6%
   cleanerVision: 580,
   bossVisionRadius: 920,
   fogGrid: 32,

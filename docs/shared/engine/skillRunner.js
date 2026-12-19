@@ -16,7 +16,7 @@ import { HERO2_KINDS, startHero2, updateCast2, stepDart, dartJump, ramSweep, sky
 import { HERO3_KINDS, BASIC3, PROJ3, startHero3, updateCast3, pounceSweep, pounceLand, basicBonus3, basicAfter3, basicCdMult3, dmgMult3, onKill3, fireBasic3, stepProj3, tickHero3 } from './heroes3.js';
 import { HERO4_KINDS, BASIC4, PROJ4, startHero4, updateCast4, fireBasic4, stepProj4, tickHero4, dashEnd4, hero4CastPassive, projSpeedMult4, onDamaged4, updateHeroes4 } from './heroes4.js';
 import { HERO5_KINDS, BASIC5, PROJ5, webSwing5, startHero5, updateCast5, fireBasic5, stepProj5, tickHero5, dashSweep5, dashEnd5, basicCdMult5, dmgMult5, onKill5 } from './heroes5.js';
-import { rScale, consumeBossCharge, tickBossCharges, bossCdrMult, bossAsMult, bossDamageMult, bossAfterDamage, onCrystalDestroyed, onWallDestroyed, castBossTactical, switchReconDrone, inSanctuary } from './bossMode.js';
+import { rScale, consumeBossCharge, tickBossCharges, bossCdrMult, bossAsMult, bossDamageMult, bossAfterDamage, onCrystalDestroyed, onWallDestroyed, castBossTactical, switchReconDrone, inSanctuary, onBossReap } from './bossMode.js';
 import { BOSS_HERO_KINDS, BASIC_BOSS, PROJ_BOSS, startBossHero, updateCastBoss, stepProjBoss, checkInterceptWall, dashSweepBoss, dashWallBoss } from './bossHeroes.js';
 import { isRefineFull, refineTick, releaseBlast, cancelCharge, launchTongue, stepTongue, doSpit, flameTick, flameSteer, cleanupUnit, isSwallowed } from './tuntian.js';
 
@@ -449,6 +449,7 @@ function kill(w, t, src) {
   onKill3(w, t, src); onKill5(w, src, t);
   if (t.kind === 'crystal') onCrystalDestroyed(w, t, src);
   if (t.kind === 'wall') onWallDestroyed(w, t, src);
+  onBossReap(w, t, src);
   if (w.fx.onKill) w.fx.onKill(w, t, src);
 }
 

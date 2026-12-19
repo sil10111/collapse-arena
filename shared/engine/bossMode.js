@@ -22,12 +22,13 @@ export {
 };
 
 export const rScale = u => (u && u.rangeScale) || 1;
-export const bossCdrMult = u => 1 + ((u && u.bb && u.bb.cdrPct) || 0) + (u && u.inWind ? BOSS_MODE.windCdrBonus : 0);
+export const bossCdrMult = u => 1 + ((u && u.bb && u.bb.cdrPct) || 0) + (u && u.isBossHero && u.bossTier ? (u.bossTier.cdrBonus || 0) : 0) + (u && u.inWind ? BOSS_MODE.windCdrBonus : 0);
 export const bossAsMult = (u, t = 0) => 1 + ((u && u.bb && u.bb.asPct) || 0) + (u && u.overclockUntil && t <= u.overclockUntil ? 0.30 : 0);
 export const bossHaste = (u, t = 0) =>
   ((u && u.bb && u.bb.msPct) || 0) +
   (u && u.isBossHero && u.bossTier ? (u.bossTier.msBonus || 0) : 0) +
   (u && u.overclockUntil && t <= u.overclockUntil ? 0.22 : 0) +
+  (u && u.reapUntil && t <= u.reapUntil ? BOSS_EXT.reapMsPct : 0) +
   (u && u.inWind ? BOSS_MODE.windMsBonus : 0);
 export const bossTenacity = u => (u && u.isBossHero ? (u.bossTenacity || 0) : 0);
 
@@ -493,6 +494,7 @@ export function bossDamageMult(w, src, t, amt, type, opt = {}) {
   }
 
   let out = amt;
+  if (t && t.kind === 'stabilityCore' && src && src.teamId === 0) out *= 1 + BOSS_EXT.coreSiegePct;
   if (src && src.isBossHero && src.bossTier && src.bossTier.dmgBonus) out *= 1 + src.bossTier.dmgBonus;
   if (src && src.bb) {
     if (src.bb.dmgPct) out *= 1 + src.bb.dmgPct;
@@ -618,4 +620,16 @@ export function bossSnap(w) {
       ex: bossU.exposedUntil && w.time <= bossU.exposedUntil ? 1 : 0,
     } : null,
   };
+}
+
+/** v1.16.2 嗜血收割：Boss 击杀清除者 → 回血 8%、2.5s +20% 移速、全技能 CD -3s */
+export function onBossReap(w, t, src) {
+  if (!w || !w.match || !isBossMode(w.match.mode)) return;
+  if (!src || !src.isBossHero || src.dead || !t || t.npc || t.teamId !== 1) return;
+  const heal = Math.round(src.maxHp * BOSS_EXT.reapHealPct);
+  src.hp = Math.min(src.maxHp, src.hp + heal);
+  src.reapUntil = w.time + BOSS_EXT.reapMsDur;
+  if (src.cds) for (const k of ['s1', 's2', 's3']) if (src.cds[k] > 0) src.cds[k] = Math.max(0, src.cds[k] - BOSS_EXT.reapCdCut);
+  recompute(w, src);
+  emit(w, { e: 'bossReap', u: src.id, h: heal, x: Math.round(src.x), y: Math.round(src.y) });
 }

@@ -651,6 +651,11 @@ export function onEventBoss(rnd, e, v, s) {
       shake(16);
       rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 15, r1: 180, col: '#94a3b8', lw: 6, dur: 450 });
       break;
+    case 'bossReap':
+      shake(14);
+      rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 20, r1: 240, col: '#ef4444', lw: 7, dur: 560 });
+      rnd.addFx({ type: 'text', x: e.x, y: e.y, txt: '嗜血收割 +' + e.h, col: '#ef4444', size: 20, dur: 1200 });
+      break;
     case 'sealBreak':
       shake(22);
       rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 20, r1: 280, col: '#c084fc', lw: 8, dur: 580 });
