@@ -107,6 +107,12 @@ class LocalSession {
   refresh() { this.cur = snapshot(this.w); this.prev = this.cur; }
   prep(passiveId, ready, spellId, heroId, tacId) {
     setPrep(this.w, this.mySlot, { heroId: heroId || DEFAULT_HERO, passiveId, spellId, tacId, ready });
+    if (this.bossMode && ready) {
+      for (const ai of this.ais) {
+        const hid = ai.heroId || (ai.slot === 0 ? 'yuanhe' : 'liehe');
+        setPrep(this.w, ai.slot, { heroId: hid, passiveId: HEROES[hid].passives[0].id, ready: true });
+      }
+    }
     if (this.five) {                       // 5v5：队友按职责补位，避开你的英雄
       const mine = this.w.players[0].heroId, roles = [1, 2, 3, 4].map(s => fillHeroFor('5v5', s));
       const pool = [fillHeroFor('5v5', 0), ...roles].filter(id => id !== mine).concat(HERO_LIST.map(h => h.id).filter(id => id !== mine));
