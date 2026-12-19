@@ -7,6 +7,7 @@ import { SPELLS } from '../config/spells.js';
 import { JUNGLE } from '../config/jungle.js';
 import { stoneOnCC } from './heroes2.js';
 import { hasteOf3 } from './heroes3.js';
+import { hasteOf5 } from './heroes5.js';
 
 /** 控制优先级：P5 净化/不可选中 > P4 霸体 > P3 击退/击飞 > P2 眩晕/牵引 > P1 沉默/定身/缴械 > P0 减速/易伤/持续伤害 */
 export const PRIORITY = {
@@ -191,7 +192,7 @@ export function recompute(w, u) {
   if (hasAug(u, 'agility')) haste += AUGMENT_BY_ID.agility.speed;
   if (hasAug(u, 'fleetfoot')) haste += AUGMENT_BY_ID.fleetfoot.speed;
   if (u.istat) { haste += u.istat.ms; tenacity += u.istat.ten; }       // 3v3 装备
-  haste += hasteOf3(u);                                              // 霜牙：狩猎印记
+  haste += hasteOf3(u) + hasteOf5(w, u);                                              // 霜牙：狩猎印记
   if (u.invuln) untargetable = true;                                 // 受保护的建筑
   if (u.passiveId === 'windMomentum' && u.windStacks > 0) {
     const p = HEROES[u.heroId].passives.find(x => x.id === 'windMomentum');

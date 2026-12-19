@@ -14,6 +14,7 @@ import { JUNGLE5 } from '../config/rift.js';
 import { HERO2_KINDS, startHero2, updateCast2, stepDart, dartJump, ramSweep, skyLand, ramSlamExtra, tickHero2, afterimageBonus, consumeAfterimage } from './heroes2.js';
 import { HERO3_KINDS, BASIC3, PROJ3, startHero3, updateCast3, pounceSweep, pounceLand, basicBonus3, basicAfter3, basicCdMult3, dmgMult3, onKill3, fireBasic3, stepProj3, tickHero3 } from './heroes3.js';
 import { HERO4_KINDS, BASIC4, PROJ4, startHero4, updateCast4, fireBasic4, stepProj4, tickHero4, dashEnd4, hero4CastPassive, projSpeedMult4, onDamaged4, updateHeroes4 } from './heroes4.js';
+import { HERO5_KINDS, BASIC5, PROJ5, webSwing5, startHero5, updateCast5, fireBasic5, stepProj5, tickHero5, dashSweep5, dashEnd5, basicCdMult5, dmgMult5, onKill5 } from './heroes5.js';
 import { isRefineFull, refineTick, releaseBlast, cancelCharge, launchTongue, stepTongue, doSpit, flameTick, flameSteer, cleanupUnit, isSwallowed } from './tuntian.js';
 
 export const SLOTS = ['basic', 's1', 's2', 's3', 'sp'];
@@ -95,7 +96,7 @@ export function cooldownFor(u, slot, sk) {
   if (slot === 's3') cd = Math.max(0.5, cd - augVal(u, 'beamMaster', 'cdReduce'));
   if (slot === 'basic' && u.aegis) cd /= 1 + heroOf(u).skills[0].atkSpeed;
   if (slot === 'basic' && u.istat && u.istat.as) cd /= 1 + u.istat.as;
-  if (slot === 'basic') cd *= basicCdMult3(u);                                    // 噬血利爪：低血攻速           // 装备攻速     // 圣盾未破：攻速 +35%
+  if (slot === 'basic') cd *= basicCdMult3(u) * basicCdMult5(u);                                    // 噬血利爪：低血攻速           // 装备攻速     // 圣盾未破：攻速 +35%
   return cd;
 }
 
@@ -107,7 +108,8 @@ export function tryStart(w, u, slot, ax, ay, ph) {
   if (!sk) return false;
   const f = u.flags;
   if (sk.kind === 'tongue' && u.devouredTargetId) return doSpit(w, u, ax, ay);   // 二段：吐出
-  if (sk.kind === 'shadowDart' && u.dart) return dartJump(w, u);             // 影遁二段：瞬移到影镖
+  if (sk.kind === 'shadowDart' && u.dart) return dartJump(w, u);
+  if (sk.kind === 'webAnchor' && u.webAnchor && w.time <= u.webAnchor.recastUntil) return webSwing5(w, u);             // 影遁二段：瞬移到影镖
   if (u.dash) return false;
   if (u.cast) {
     // 技能可以取消普攻后摇
@@ -130,6 +132,7 @@ export function tryStart(w, u, slot, ax, ay, ph) {
   if (HERO2_KINDS.has(kind)) return startHero2(w, u, slot, sk, dir, ax, ay, cd);
   if (HERO3_KINDS.has(kind)) return startHero3(w, u, slot, sk, dir, ax, ay, cd);
   if (HERO4_KINDS.has(kind)) return startHero4(w, u, slot, sk, dir, ax, ay, cd);
+  if (HERO5_KINDS.has(kind)) return startHero5(w, u, slot, sk, dir, ax, ay, cd);
   if (kind !== 'chargeBlast') { u.cds[slot] = w.debug.infiniteCd ? 0 : cd; }   // 蓄力技能在松手时进入冷却
   u.cdMax[slot] = cd;
   if (kind === 'chargeBlast') {
@@ -177,6 +180,7 @@ export function tickUnitTimers(w, u, dt) {
   if (u.heroId === 'yesuo' || u.heroId === 'panyue') tickHero2(w, u, dt, rate * fr, u.heroId === 'yesuo' ? cooldownFor(u, 's1', skillOf(u, 's1')) : 0);
   tickHero3(w, u);
   tickHero4(w, u);
+  tickHero5(w, u, dt);
   refineTick(w, u, dt);
   aegisTick(w, u, dt);
   if (u.combo.timer > 0) { u.combo.timer -= dt; if (u.combo.timer <= 0) { u.combo.timer = 0; u.combo.idx = 0; } }
@@ -257,7 +261,7 @@ export function updateCasts(w) {
         if (u.cast === c && c.t >= sk.dur - 1e-9) { u.cast = null; emit(w, { e: 'flameEnd', u: u.id }); }
         break;
       }
-      default: if (!updateCast2(w, u, c, sk) && !updateCast3(w, u, c, sk) && !updateCast4(w, u, c, sk)) u.cast = null;
+      default: if (!updateCast2(w, u, c, sk) && !updateCast3(w, u, c, sk) && !updateCast4(w, u, c, sk) && !updateCast5(w, u, c, sk)) u.cast = null;
     }
   }
 }
@@ -281,6 +285,7 @@ function doBasicHit(w, u, c) {
   if (b.kind === 'lightArrow') { fireArrow(w, u, c); return; }
   if (BASIC3.has(b.kind)) { fireBasic3(w, u, c); return; }
   if (BASIC4.has(b.kind)) { fireBasic4(w, u, c); return; }
+  if (BASIC5.has(b.kind)) { fireBasic5(w, u, c); return; }
   const nh = b.hits.length, idx = u.combo.idx % nh, last = idx === nh - 1;
   const pas = passiveOf(u);
   const range = b.range + (stillWaterShielded(u) ? pas.rangeBonus : 0) + augVal(u, 'bladeDance', 'rangeBonus');
@@ -344,7 +349,7 @@ function damageMultOf(w, src, t) {
   if (src.statuses.some(s => s.type === 'rune')) m += w.map.rune.dmgBonus;
   if (src.statuses.some(s => s.type === 'dragon')) m += JUNGLE.dragon.reward.dmg;
   if (t.structure && src.statuses.some(s => s.type === 'herald')) m += JUNGLE5.herald.reward.siege;   // 先锋破塔
-  m += dmgMult3(src, t);                                                       // 霜牙：对野怪 / 狩猎印记
+  m += dmgMult3(src, t) + dmgMult5(src, t);                                                       // 霜牙：对野怪 / 狩猎印记
   if (hasAug(src, 'fullPower') && isRefineFull(src)) m += AUGMENT_BY_ID.fullPower.dmg;
   if (hasAug(src, 'honedEdge')) m += AUGMENT_BY_ID.honedEdge.dmg;
   if (hasAug(src, 'collapseAdapt') && Math.abs(Math.hypot(src.x, src.y) - w.match.zoneR) <= AUGMENT_BY_ID.collapseAdapt.edgeDist) m += AUGMENT_BY_ID.collapseAdapt.dmg;
@@ -425,7 +430,7 @@ function kill(w, t, src) {
   recompute(w, t);
   if (t.npc) emit(w, { e: 'ndeath', k: t.mt || t.kind, tm: t.teamId, x: Math.round(t.x), y: Math.round(t.y) });
   else emit(w, { e: 'death', u: t.id, s: src ? src.id : 0, x: Math.round(t.x), y: Math.round(t.y) });
-  onKill3(w, t, src);
+  onKill3(w, t, src); onKill5(w, src, t);
   if (w.fx.onKill) w.fx.onKill(w, t, src);
 }
 
@@ -433,6 +438,7 @@ function kill(w, t, src) {
 export function dashSweep(w, u, x0, y0, x1, y1, d) {
   if (d.ram) { ramSweep(w, u, x0, y0, x1, y1, d); return; }
   if (d.pounce) { pounceSweep(w, u, x0, y0, x1, y1, d); return; }
+  if (d.swing || d.yinDash) { dashSweep5(w, u, x0, y0, x1, y1, d); return; }
   const c = d.cast;
   if (!c) return;
   const sk = skillOf(u, 's1');
@@ -453,6 +459,7 @@ export function onDashEnd(w, u, interrupted, d) {
   if (d.sky) skyLand(w, u, d);
   if (d.pounce) pounceLand(w, u, d);
   if (d.glide) { dashEnd4(w, u, d); if (u.cast && u.cast === d.cast) u.cast = null; }
+  if (d.slide || d.swing || d.yinDash) dashEnd5(w, u, d);
   if (d.kind === 's1') {
     if (u.cast && u.cast === d.cast) u.cast = null;
     if (!interrupted && hasAug(u, 'blinkStep')) {
@@ -485,6 +492,7 @@ export function updateProjectiles(w) {
     if (p.kind === 'dart') { if (stepDart(w, p)) keep.push(p); continue; }
     if (PROJ3.has(p.kind)) { if (stepProj3(w, p)) keep.push(p); continue; }
     if (PROJ4.has(p.kind)) { if (stepProj4(w, p)) keep.push(p); continue; }
+    if (PROJ5.has(p.kind)) { if (stepProj5(w, p)) keep.push(p); continue; }
     if (p.kind === 'tongue') { if (stepTongue(w, p)) keep.push(p); continue; }
     if (p.kind === 'arrow' || p.kind === 'shard' || p.kind === 'sigil') { if (stepLight(w, p)) keep.push(p); continue; }
     const owner = getUnit(w, p.owner);

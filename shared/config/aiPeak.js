@@ -3,19 +3,20 @@ export const AI_PEAK = {
   name: '巅峰',
   brainEvery: 10,              // 团队决策刷新间隔（tick）
   // 英雄定位（团战站位）与伤害类型（集火优先级与针对性出装）
-  roles: { duanfeng: 'bruiser', tuntian: 'tank', shengshe: 'carry', yesuo: 'assassin', panyue: 'tank', shuangya: 'assassin', xinglv: 'carry', lingxi: 'support', shisha: 'carry', zhezhi: 'carry', kuijiang: 'support' },
-  dmgType: { duanfeng: 'phys', tuntian: 'magic', shengshe: 'magic', yesuo: 'phys', panyue: 'phys', shuangya: 'phys', xinglv: 'magic', lingxi: 'magic', shisha: 'magic', zhezhi: 'phys', kuijiang: 'magic' },
+  roles: { duanfeng: 'bruiser', tuntian: 'tank', shengshe: 'carry', yesuo: 'assassin', panyue: 'tank', shuangya: 'assassin', xinglv: 'carry', lingxi: 'support', shisha: 'carry', zhezhi: 'carry', kuijiang: 'support', lvdong: 'assassin', mozhu: 'assassin', liangyi: 'bruiser' },
+  dmgType: { duanfeng: 'phys', tuntian: 'magic', shengshe: 'magic', yesuo: 'phys', panyue: 'phys', shuangya: 'phys', xinglv: 'magic', lingxi: 'magic', shisha: 'magic', zhezhi: 'phys', kuijiang: 'magic', lvdong: 'phys', mozhu: 'phys', liangyi: 'phys' },
   // 1-1-1 阵容：1 打野 + 1 前排 / 辅助 + 1 核心输出（列表为优先顺序）
-  lineup: { jungle: ['shuangya', 'yesuo', 'duanfeng'], front: ['panyue', 'lingxi', 'tuntian', 'kuijiang'], carry: ['xinglv', 'shengshe', 'zhezhi', 'shisha'] },
+  lineup: { jungle: ['shuangya', 'yesuo', 'duanfeng', 'lvdong', 'mozhu'], front: ['panyue', 'lingxi', 'tuntian', 'kuijiang', 'liangyi'], carry: ['xinglv', 'shengshe', 'zhezhi', 'shisha'] },
   // 按英雄选择契合的被动与战术技能（闪现开团 / 拉扯，弱化反刺客，狂暴抢龙 / 拆塔 / 团战爆发）
   kit: {
     shuangya: { passive: 'bloodClaw', spell: 'frenzy' }, yesuo: { passive: 'shadowBind', spell: 'frenzy' }, duanfeng: { passive: 'windMomentum', spell: 'flash' },
     panyue: { passive: 'quakeAftermath', spell: 'flash' }, lingxi: { passive: 'tideShelter', spell: 'weaken' }, tuntian: { passive: 'gluttony', spell: 'flash' },
     xinglv: { passive: 'refractResonance', spell: 'flash' }, shengshe: { passive: 'holyChain', spell: 'flash' },
     shisha: { passive: 'hourglassGuard', spell: 'flash' }, zhezhi: { passive: 'origamiEdge', spell: 'flash' }, kuijiang: { passive: 'overcharge', spell: 'weaken' },
+    lvdong: { passive: 'grooveFlow', spell: 'frenzy' }, mozhu: { passive: 'stainedVenom', spell: 'flash' }, liangyi: { passive: 'wujiReturn', spell: 'flash' },
   },
   // 硬控技能（控链衔接：目标硬控剩余 > ccChainGap 秒时延后下一个硬控，避免重叠浪费）
-  ccSkills: { panyue: ['s1', 's2', 's3'], yesuo: ['s3'], tuntian: ['s1', 's2'], xinglv: ['s2'], lingxi: ['s3'], shengshe: ['s2'], duanfeng: [], shuangya: [], shisha: ['s3'], zhezhi: [], kuijiang: ['s2', 's3'] },
+  ccSkills: { panyue: ['s1', 's2', 's3'], yesuo: ['s3'], tuntian: ['s1', 's2'], xinglv: ['s2'], lingxi: ['s3'], shengshe: ['s2'], duanfeng: [], shuangya: [], shisha: ['s3'], zhezhi: [], kuijiang: ['s2', 's3'], lvdong: ['s2'], mozhu: ['s3'], liangyi: ['s2'] },
   ccChainGap: 0.35,
   // 完整 6 件出装（重复项表示第二件）
   builds: {
@@ -30,6 +31,9 @@ export const AI_PEAK = {
     shisha:   ['infernoStaff', 'swiftTreads', 'infernoStaff', 'guardianPlate', 'emberClaw', 'infernoStaff'],
     zhezhi:   ['bloodBlade', 'swiftTreads', 'emberClaw', 'bloodBlade', 'guardianPlate', 'emberClaw'],
     kuijiang: ['guardianPlate', 'swiftTreads', 'infernoStaff', 'guardianPlate', 'infernoStaff', 'guardianPlate'],
+    lvdong:   ['bloodBlade', 'swiftTreads', 'emberClaw', 'guardianPlate', 'bloodBlade', 'emberClaw'],
+    mozhu:    ['bloodBlade', 'swiftTreads', 'emberClaw', 'bloodBlade', 'guardianPlate', 'emberClaw'],
+    liangyi:  ['bloodBlade', 'swiftTreads', 'guardianPlate', 'emberClaw', 'bloodBlade', 'guardianPlate'],
   },
   vsMagicBoots: 2,             // 敌方 ≥2 名法术英雄：迅捷战靴（法抗/韧性）提到第一件
   vsPhysArmor: 2,              // 敌方 ≥2 名物理英雄：守护者铠甲提前到第二件

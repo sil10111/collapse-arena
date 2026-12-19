@@ -294,3 +294,6 @@ footer { font-size: 11px; color: #64748b; text-align: center; }
 @media (max-width: 900px) { #score5 .its i { width: 12px; height: 12px; font-size: 8px; line-height: 10px; } }
 /* v1.13 11 名英雄：矮屏（手机横屏）选人栏改 6 列，保证底部按钮完整可见 */
 @media (max-height: 430px) { .hero-pick { grid-template-columns: repeat(6, minmax(0, 1fr)); max-width: 760px; } }
+/* v1.14 14 名英雄：桌面/iPad 5 列×3 行，手机横屏 7 列×2 行，确保零溢出且底部准备按钮完整可见 */
+.hero-pick { grid-template-columns: repeat(5, minmax(0, 1fr)); max-width: 760px; }
+@media (max-height: 430px) { .hero-pick { grid-template-columns: repeat(7, minmax(0, 1fr)); max-width: 780px; gap: 3px; } .hcard { padding: 2px 4px 2px 3px; gap: 3px; } .hcard svg { width: 16px; height: 16px; } .hcard b { font-size: 10.5px; } }

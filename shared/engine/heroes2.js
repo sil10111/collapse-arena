@@ -1,4 +1,5 @@
 import { ZONE4, updateZone4 } from './heroes4.js';
+import { ZONE5, updateZone5 } from './heroes5.js';
 // v1.9 新英雄：暗影刺客「夜梭」与坦克「磐岳」的技能 / 被动 / 区域逻辑
 import { DT, emit, norm, angleDiff, segPointDist, enemiesOf, getUnit, clamp } from './core.js';
 import { applyStatus, addShield, removeStatusKey, recompute } from './statusSystem.js';
@@ -318,6 +319,7 @@ export function updateZones(w) {
     z.t += DT;
     const owner = getUnit(w, z.owner);
     if (ZONE4.has(z.k)) { if (!z.gone) updateZone4(w, z, owner); if (z.t < z.dur - 1e-9 && !z.gone) keep.push(z); continue; }
+    if (ZONE5.has(z.k)) { if (!z.gone) updateZone5(w, z, owner); if (z.t < z.dur - 1e-9 && !z.gone) keep.push(z); continue; }
     if (ZONE3.has(z.k)) { if (!z.gone) updateZone3(w, z, owner); if (z.t < z.dur - 1e-9 && !z.gone) keep.push(z); continue; }
     const inside = owner ? foes(w, owner).filter(t => Math.hypot(t.x - z.x, t.y - z.y) <= z.r + t.radius * 0.5) : [];
     if (z.k === 'pool') {

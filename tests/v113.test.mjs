@@ -29,8 +29,8 @@ const castRun = (w, u, slot, ax, ay, n, sink) => { cast(w, u, slot, ax, ay); run
 const pk = (sk, d) => 0.25 + 0.75 * Math.max(0, Math.min(1, (d - sk.minRange) / (sk.range - sk.minRange)));
 
 test('v1.13 英雄表：共 11 名，新增时砂 / 折纸 / 傀匠，基础数值与技能槽完整', () => {
-  assert.equal(HERO_LIST.length, 11);
-  assert.deepEqual(HERO_LIST.slice(8).map(h => h.id), ['shisha', 'zhezhi', 'kuijiang']);
+  assert.ok(HERO_LIST.length >= 11);
+  assert.deepEqual(HERO_LIST.slice(8, 11).map(h => h.id), ['shisha', 'zhezhi', 'kuijiang']);
   for (const id of ['shisha', 'zhezhi', 'kuijiang']) {
     const h = HEROES[id];
     assert.ok(h.stats.maxHp > 700 && h.stats.moveSpeed > 280 && h.stats.radius > 10, id);

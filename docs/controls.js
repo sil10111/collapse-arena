@@ -48,7 +48,7 @@ export class Controls {
     const keys = { basic: 'J', s1: 'Q', s2: 'E', s3: 'R', sp: 'F' };
     const cols = HERO_SLOT_COLORS[hero.id] || SLOT_COLORS;
     const ico = slot => ICONS[hero.id + '_' + slot] || ICONS[slot];
-    this.spitMode = false;
+    this.spitMode = false; this._lyForm = null;
     const pos = { basic: [0, 0, 86], s1: [-120, 8, 70], s2: [-88, -92, 70], s3: [0, -127, 70], sp: [-196, -56, 60] };
     const wrap = (slot, kind, label, icon, color) => {
       const [dx, dy, sz] = pos[slot];
@@ -100,6 +100,43 @@ export class Controls {
     if (el && el.classList.contains('recast') !== on) {
       el.classList.toggle('recast', on);
       const lbl = el.parentElement.querySelector('.sk-lbl'); if (lbl) lbl.textContent = on ? '瞬影' : this.hero.skills[1].short;
+    }
+  }
+  /** v1.14：两仪形态切换（实时切图标/短标签/色彩）/ 墨蛛锚丝二段 / 律动连拍与音轨 */
+  setHero5(u) {
+    if (!this.hero) return;
+    if (this.hero.id === 'liangyi') {
+      const yin = (u.fm || 0) === 1;
+      if (this._lyForm === yin) return;
+      this._lyForm = yin;
+      const map = [
+        ['basic', yin ? ICONS.liangyi_basic_yin : ICONS.liangyi_basic, yin ? this.hero.basic.yinShort : this.hero.basic.short, yin ? '#cbd5e1' : '#f8fafc', 'basic'],
+        ['s1', yin ? ICONS.liangyi_s1_yin : ICONS.liangyi_s1, yin ? this.hero.skills[0].yinShort : this.hero.skills[0].short, yin ? '#e2e8f0' : '#fbbf24', 'line'],
+        ['s2', yin ? ICONS.liangyi_s2_yin : ICONS.liangyi_s2, yin ? this.hero.skills[1].yinShort : this.hero.skills[1].short, yin ? '#94a3b8' : '#fde68a', yin ? 'line' : 'point'],
+      ];
+      for (const [slot, ico, lbl, col, kind] of map) {
+        const el = this.skillEls[slot]; if (!el) continue;
+        const old = el.querySelector('svg'); if (old) old.outerHTML = ico;
+        const sp = el.parentElement.querySelector('.sk-lbl'); if (sp) sp.textContent = lbl;
+        el.parentElement.style.setProperty('--c', col);
+        el.dataset.kind = kind; this.kinds[slot] = kind;
+      }
+      return;
+    }
+    if (this.hero.id === 'mozhu') {
+      const on = !!u.wa, el = this.skillEls.s1;
+      if (el && el.classList.contains('recast') !== on) {
+        el.classList.toggle('recast', on);
+        const lbl = el.parentElement.querySelector('.sk-lbl'); if (lbl) lbl.textContent = on ? (this.hero.skills[0].recastShort || '荡索') : this.hero.skills[0].short;
+      }
+      return;
+    }
+    if (this.hero.id === 'lvdong') {
+      const w3 = this.skillEls.s3 && this.skillEls.s3.parentElement.querySelector('.sk-ch');
+      const n = u.bs ? String(u.bs) : '';
+      if (w3 && w3.textContent !== n) w3.textContent = n;
+      const el2 = this.skillEls.s2;
+      if (el2) { const lbl = el2.parentElement.querySelector('.sk-lbl'); const t = u.tr ? '低音' : '高音'; if (lbl && lbl.textContent !== t) lbl.textContent = t; }
     }
   }
   /** 炼化不足 1 格：3 技能灰显 */

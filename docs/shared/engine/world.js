@@ -15,6 +15,7 @@ import { updateZones, zoneSnap, markStacks } from './heroes2.js';
 import { jungleSnap } from './jungle.js';
 import { snap3 } from './heroes3.js';
 import { clockN, snap4, zone4Snap, updateHeroes4 } from './heroes4.js';
+import { snap5, zone5Snap } from './heroes5.js';
 
 export { DT, TICK_RATE };
 
@@ -102,12 +103,13 @@ export function snapshot(w) {
       ...(u.heroId === 'yesuo' ? { ch: u.charges, dk: u.dart ? [u.dart.tid, Math.round(u.dart.x), Math.round(u.dart.y), r2(Math.max(0, u.dart.until - w.time))] : null, ai: w.time <= (u.afterUntil ?? -1) ? 1 : 0 } : null),
       ...snap3(w, u),
       ...snap4(w, u),
+      ...snap5(w, u),
       ...(u.hid ? { hd: 1 } : null), mk: markStacks(u), ...(clockN(u) ? { ck: clockN(u) } : null), ss: u.shields.some(s => s.src === 'stoneBody') ? 1 : 0,
       ws: u.windStacks, cb: u.combo.idx, dead: u.dead, mv: u.dash ? u.dash.kind : (u.forced ? 'forced' : null),
       ms: Math.round(u.flags.moveSpeed || 0), cmv: u.flags.canMove ? 1 : 0, r: u.radius,
       ...(u.respawnAt !== undefined && u.dead ? { rp: r1(Math.max(0, u.respawnAt - w.time)) } : null), ...(isLaneMode(m.mode) && w.players[u.playerSlot] ? { lv: w.players[u.playerSlot].lv } : null), ...(u.recall ? { rc: r2(Math.min(1, (w.time - u.recall.t0) / 4)) } : null),
     })),
-    z: zoneSnap(w), z4: zone4Snap(w),
+    z: zoneSnap(w), z4: zone4Snap(w), z5: zone5Snap(w),
     pr: w.projectiles.map(p => ({ id: p.id, k: p.kind, o: p.owner, x: r1(p.x), y: r1(p.y), dx: r2(p.dirX), dy: r2(p.dirY), w: p.width, tm: p.team, tr: r1(p.travel), rg: p.range })),
   };
 }

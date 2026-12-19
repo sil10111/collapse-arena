@@ -33,6 +33,9 @@ export const RECOMMENDED = {
   shisha: ['infernoStaff', 'swiftTreads', 'guardianPlate', 'emberClaw'],
   zhezhi: ['bloodBlade', 'swiftTreads', 'emberClaw', 'guardianPlate'],
   kuijiang: ['guardianPlate', 'swiftTreads', 'infernoStaff', 'emberClaw'],
+  lvdong: ['bloodBlade', 'swiftTreads', 'emberClaw', 'guardianPlate'],
+  mozhu: ['bloodBlade', 'swiftTreads', 'emberClaw', 'guardianPlate'],
+  liangyi: ['bloodBlade', 'guardianPlate', 'swiftTreads', 'emberClaw'],
 };
 /** 汇总装备属性（派生值：每次从零计算） */
 export function itemStats(ids) {

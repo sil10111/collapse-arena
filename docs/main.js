@@ -18,7 +18,8 @@ import { audio } from './audio.js';
 import { onEvent2, SFX2 } from './fx2.js';
 import { onEvent3, SFX3, HERO3 } from './fx3.js';
 import { onEvent4, SFX4 } from './fx4.js';
-Object.assign(audio, SFX2, SFX3, SFX4);
+import { onEvent5, SFX5, HERO5 } from './fx5.js';
+Object.assign(audio, SFX2, SFX3, SFX4, SFX5);
 import { buyItem, sellItem, fountainOf } from './shared/engine/lane.js';
 import { ITEMS, ITEM_BY_ID, RECOMMENDED, MAX_ITEMS, priceFor, fmtStat } from './shared/config/items.js';
 import { ECONOMY } from './shared/config/economy.js';
@@ -376,6 +377,7 @@ function handleEvents(v, evs) {
     onEvent2(rnd, e, v, s, audio);
     onEvent3(rnd, e, v, s, audio);
     onEvent4(rnd, e, v, s, audio);
+    onEvent5(rnd, e, v, s, audio);
     switch (e.e) {
       case 'dmg': {
         const jitter = (Math.random() - 0.5) * 24;
@@ -756,7 +758,7 @@ function frame(now) {
       const myHero = HEROES[(meU && meU.h) || (v.pl[s.mySlot] && v.pl[s.mySlot].h)] || HEROES[DEFAULT_HERO];
       if ((mySp !== ctl.spellId || !ctl.hero || myHero.id !== ctl.hero.id) && !ctl.aim && !ctl.mouseCharge && !ctl.keyCharge) ctl.setLoadout(myHero, mySp);
       ctl.setCooldowns(meU, myHero);
-      if (meU) { ctl.setSpitMode(!!meU.dt); ctl.setResource(meU.rs || 0); ctl.setHero2(meU); }
+      if (meU) { ctl.setSpitMode(!!meU.dt); ctl.setResource(meU.rs || 0); ctl.setHero2(meU); ctl.setHero5(meU); }
       ctl.worldScale = rnd.cam.s;
       audio.setBgm(v.ph === 'round' ? (!s.lane && v.rt >= 55 ? 'tension' : 'battle') : 'calm');
       updateHUD(v);

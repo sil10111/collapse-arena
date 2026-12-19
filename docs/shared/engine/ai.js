@@ -117,13 +117,15 @@ function fight(ai, w, me, en, out) {
   const sy = me.heroId === 'shuangya', xl = me.heroId === 'xinglv', lx = me.heroId === 'lingxi';
   const h4 = me.heroId === 'shisha' || me.heroId === 'zhezhi' || me.heroId === 'kuijiang';
   if (h4 && myR <= zr - 70) { const k = thinkHero4(ai, w, me, en, { dir, d, ax, ay, act, ready }); mx = k.mx; my = k.my; }
+  const h5 = me.heroId === 'lvdong' || me.heroId === 'mozhu' || me.heroId === 'liangyi';
+  if (h5 && myR <= zr - 70) { const k = thinkHero5(ai, w, me, en, { dir, d, ax, ay, act, ready }); mx = k.mx; my = k.my; }
   if (sy) thinkShuangya(ai, w, me, en, { dir, d, ax, ay, act, ready });
   if ((xl || lx) && myR <= zr - 70) { const k = (xl ? thinkXinglv : thinkLingxi)(ai, w, me, en, { dir, d, ax, ay, act, ready }); mx = k.mx; my = k.my; }
   const ec = en.cast;
   const threat = ec && (ec.phase === 'windup' || ec.phase === 'active') && ec.kind !== 'counterStance' &&
     d < (ec.slot === 's3' ? (en.heroId === 'shengshe' ? 1150 : 560) : ec.slot === 's1' ? 400 : en.heroId === 'shengshe' ? 700 : 175);
   const enInStance = ec && ec.kind === 'counterStance';
-  if (tt || ss || ys || py || sy || xl || lx || h4) { /* 吞天之兽 / 神圣射手技能已在各自的 think 中决策 */ }
+  if (tt || ss || ys || py || sy || xl || lx || h4 || h5) { /* 吞天之兽 / 神圣射手技能已在各自的 think 中决策 */ }
   else if (threat && ready('s2') && me.flags.canCast && rng() < lv.blockChance) act('s2', 0, 0);
   else if (threat && ec.slot === 's3' && rng() < lv.dodgeChance) { mx = -dir.y * ai.strafe; my = dir.x * ai.strafe; }
   else if (enInStance && rng() < lv.aggression) { mx = -dir.x; my = -dir.y; }   // 不打架势中的对手
@@ -786,6 +788,47 @@ function thinkHero4(ai, w, me, en, { dir, d, ax, ay, act, ready }) {
     if (ready('s2') && !pup && (hp < 0.55 || d < 300)) { act('s2', 0, 0); return k; }
   }
   if (d < H.basic.range - 10 && ready('basic')) act('basic', ax, ay);
+  return k;
+}
+
+/** v1.14 律动 / 墨蛛 / 两仪：普通与巅峰共用（不额外强化反应 / 瞄准 / 躲技能） */
+function thinkHero5(ai, w, me, en, { dir, d, ax, ay, act, ready }) {
+  const rng = ai.rng, lv = ai.lv, h = me.heroId, H = HEROES[h], [s1, s2, s3] = H.skills;
+  const want = h === 'liangyi' && (me.form || 0) === 1 ? 340 : 165;
+  const k = kite(ai, dir, d, want);
+  if (!(me.flags.canCast || me.flags.canAttack) || en.flags.untargetable || me.cast || me.dash) return k;
+  if (h === 'lvdong') {
+    if (ready('s3') && d < s3.radius - 10) { act('s3', 0, 0); return k; }
+    if (ready('s1') && d > 130 && d < s1.dist + 50) { act('s1', ax, ay); return k; }
+    if (ready('s2') && d < s2.radius + 10) { act('s2', 0, 0); return k; }
+    if (d < H.basic.range && ready('basic')) act('basic', ax, ay);
+    return k;
+  }
+  if (h === 'mozhu') {
+    if (me.webAnchor && w.time <= me.webAnchor.recastUntil && !me.dash && Math.hypot(en.x - me.webAnchor.x, en.y - me.webAnchor.y) < 300) { act('s1', ax, ay); return k; }
+    const nodes = (w.zones || []).filter(z => z.k === 'wnode' && z.owner === me.id && !z.gone);
+    if (ready('s3') && d < s3.range && (nodes.length >= 2 || d < s3.radius)) { const q = pointK(s3, d); act('s3', ax * q, ay * q); return k; }
+    if (ready('s2') && d < s2.range && nodes.length < 3) {
+      const a = Math.atan2(ay, ax) + (nodes.length - 1) * 0.45, q = pointK(s2, Math.min(s2.range, d + 40));
+      act('s2', Math.cos(a) * q, Math.sin(a) * q); return k;
+    }
+    if (ready('s1') && !me.webAnchor && d > 200 && d < s1.range - 40) { act('s1', ax, ay); return k; }
+    if (d < H.basic.range && ready('basic')) act('basic', ax, ay);
+    return k;
+  }
+  // 两仪：根据印记与距离 2 秒切换形态触发湮灭
+  const yin = (me.form || 0) === 1, myMark = yin ? 'yinMark' : 'yangMark';
+  const hasMyMark = en.statuses && en.statuses.some(s => s.key === myMark && s.src === me.id);
+  if (ready('s3') && d < 460 && (hasMyMark || (yin && d < 190 && rng() < 0.35 * lv.aggression))) { act('s3', 0, 0); return k; }
+  if (!yin) {
+    if (ready('s2') && d < s2.range) { const q = pointK(s2, d); act('s2', ax * q, ay * q); return k; }
+    if (ready('s1') && d < s1.range) { act('s1', ax, ay); return k; }
+    if (d < H.basic.range && ready('basic')) act('basic', ax, ay);
+  } else {
+    if (ready('s1') && d < s1.yinRange - 30) { act('s1', ax, ay); return k; }
+    if (ready('s2') && d < s2.yinDist + 40) { act('s2', ax, ay); return k; }
+    if (d < H.basic.yinRange - 10 && ready('basic')) act('basic', ax, ay);
+  }
   return k;
 }
 

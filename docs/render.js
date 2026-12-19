@@ -8,6 +8,7 @@ import { drawZones, drawTele2, drawAim2, drawMarks2, drawHero2, drawDarts, drawD
 import { drawRiftGround, drawRiftBrush, drawRiftStructFx, drawRiftNeutrals, drawRiftMinimap } from './rift.js';
 import { HERO3, drawZones3, drawTele3, drawAim3, drawHero3, drawProj3, drawFx3, drawAura3 } from './fx3.js';
 import { HERO4, drawZones4, drawTele4, drawAim4, drawHero4, drawProj4, drawFx4, drawAura4 } from './fx4.js';
+import { HERO5, drawZones5, drawTele5, drawAim5, drawHero5, drawProj5, drawFx5, drawAura5 } from './fx5.js';
 
 const MCODE = { 5: 'red', 6: 'wolf', 7: 'chick', 9: 'blue', 10: 'alpha', 11: 'raptorKing', 12: 'crab' };
 const MNAME = { red: '烈焰巨像', blue: '秘法魔像', alpha: '影狼首领', raptorKing: '赤喙鸟王', crab: '河道灵蟹' };
@@ -87,6 +88,7 @@ export class Renderer {
     drawZones(this, state, me, t);
     drawZones3(this, state, me, t);
     drawZones4(this, state, me, t);
+    drawZones5(this, state, me, t);
     for (const u of state.u) if (!u.dead) { this.drawTelegraph(u, me, t); this.drawAura(u, me, t); }
     if (aim && myU && !myU.dead) this.drawAimPreview(myU, aim);
     for (const u of state.u) if (!u.dead && u.lt) this.drawLatch(u, state, me, t);
@@ -101,6 +103,7 @@ export class Renderer {
     drawFx2(this, t);
     drawFx3(this, t);
     drawFx4(this, t);
+    drawFx5(this, t);
     for (const u of sorted) if (!u.dead) { this.drawOverhead(u, me, t, state); if (u.rc) this.drawRecall(u, t); }
     this.drawNums(t);
     if (rift) drawRiftMinimap(this, state, me, t); else if (lane) this.drawMinimap(state, me, t);
@@ -436,6 +439,7 @@ export class Renderer {
     if (drawTele2(this, u, me, t)) return;
     if (drawTele3(this, u, me, t)) return;
     if (drawTele4(this, u, me, t)) return;
+    if (drawTele5(this, u, me, t)) return;
     const ctx = this.ctx, s = this.cam.s, p = this.ws(u.x, u.y), col = this.col(u, me);
     const hero = HEROES[u.h];
     const ang = Math.atan2(c.ay, c.ax);
@@ -560,6 +564,7 @@ export class Renderer {
     if (drawAim2(this, u, aim)) return;
     if (drawAim3(this, u, aim)) return;
     if (drawAim4(this, u, aim)) return;
+    if (drawAim5(this, u, aim)) return;
     if (aim.slot === 'sp') {
       if (u.sp !== 'flash') return;
       const map = MAPS.shatterRing, R = 250, ok = (x, y) => Math.hypot(x, y) <= map.radius - u.r - 0.5 && map.pillars.every(q => Math.hypot(x - q.x, y - q.y) >= q.r + u.r + 0.5);
@@ -613,6 +618,7 @@ export class Renderer {
   drawProjectile(pr, me, state, t) {
     if (drawProj3(this, pr, t)) return;
     if (drawProj4(this, pr, t)) return;
+    if (drawProj5(this, pr, t)) return;
     const ctx = this.ctx, s = this.cam.s, p = this.ws(pr.x, pr.y);
     if (pr.k === 'dart') { drawDart(this, pr, t); return; }
     if (pr.k === 'sigil') {   // 光翼圣印：延迟期间逐渐填满的定身圈
@@ -792,10 +798,12 @@ export class Renderer {
     }
     drawAura3(this, u, t, p, y, r, st);
     drawAura4(this, u, t, p, y, r, u);
+    drawAura5(this, u, t, p, y, r);
     drawMarks2(this, u, me, t, p, y, r);
     if (u.h === 'yesuo' || u.h === 'panyue') { drawHero2(this, u, me, t, p, y, r, col, state); return; }
     if (HERO3.has(u.h)) { drawHero3(this, u, me, t, p, y, r, col, state); return; }
     if (HERO4.has(u.h)) { drawHero4(this, u, me, t, p, y, r, col, state); return; }
+    if (HERO5.has(u.h)) { drawHero5(this, u, me, t, p, y, r, col); return; }
     if (u.h === 'tuntian') { this.drawBeast(u, me, t, p, y, r, col, state); return; }
     if (u.h === 'shengshe') { this.drawArcher(u, me, t, p, y, r, col); return; }
     // 本体
