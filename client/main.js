@@ -10,6 +10,7 @@ import { isBossMode, bossTierOf, BOSS_TACTICALS, CLEANER_TACTICALS, DEFAULT_BOSS
 import { pickBossBuff, switchReconDrone } from '../shared/engine/bossMode.js';
 import { bossFillHero } from '../shared/engine/ai.js';
 import { updateBossUi } from './bossUi.js';
+import { onEventBoss } from './fxBoss.js';
 import { MAPS } from '../shared/config/maps.js';
 import { SPELLS, SPELL_LIST, DEFAULT_SPELL } from '../shared/config/spells.js';
 import { ICONS } from './icons.js';
@@ -415,6 +416,7 @@ function handleEvents(v, evs) {
     onEvent3(rnd, e, v, s, audio);
     onEvent4(rnd, e, v, s, audio);
     onEvent5(rnd, e, v, s, audio);
+    onEventBoss(rnd, e, v, s);
     switch (e.e) {
       case 'dmg': {
         const jitter = (Math.random() - 0.5) * 24;

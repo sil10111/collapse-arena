@@ -1,426 +1,500 @@
-// Boss 讨伐模式纯矢量 60fps 渲染：崩塌圣坛(三阶段动态演进)、全地图机关、6 名专属英雄与召唤物、非对称视野迷雾、圆形探索小地图
+// Boss 讨伐模式真实立体建筑地图（离屏高精度地形缓存 + 立体墙体/投射阴影 + 沉浸氛围粒子 + 全场景镜头震动）
 import { BOSS_MODE, BOSS_EXT } from './shared/config/bossMode.js';
 import { MAPS } from './shared/config/maps.js';
 
 const TAU = Math.PI * 2;
-const FOG_N = 32, FOG_SPAN = 4600;
+const groundCache = new Map(); // phase (1|2|3) -> offscreen HTMLCanvasElement
 
-/** 维护客户端清除者团队探索网格（与服务端同步，零性能开销） */
-export function updateClientFog(rnd, st) {
-  if (!st || !st.bm) return;
-  if (!rnd._bossFog || st.t < (rnd._bossFogT || 0)) {
-    rnd._bossFog = new Uint8Array(FOG_N * FOG_N);
-    revealCell(rnd._bossFog, BOSS_MODE.sanctuary.x, BOSS_MODE.sanctuary.y, 440);
-    revealCell(rnd._bossFog, 0, 0, 260);
-  }
-  rnd._bossFogT = st.t;
-  for (const u of st.u) {
-    if (u.tm === 1 && !u.dead && !u.gd && !u.rf && u.dr === undefined) {
-      revealCell(rnd._bossFog, u.x, u.y, BOSS_EXT.cleanerVision);
-    }
-  }
-}
-function revealCell(g, wx, wy, rad) {
-  const cell = FOG_SPAN / FOG_N;
-  const cx = Math.floor((wx + FOG_SPAN / 2) / cell), cy = Math.floor((wy + FOG_SPAN / 2) / cell);
-  const rc = Math.ceil(rad / cell);
-  for (let y = Math.max(0, cy - rc); y <= Math.min(FOG_N - 1, cy + rc); y++) {
-    for (let x = Math.max(0, cx - rc); x <= Math.min(FOG_N - 1, cx + rc); x++) {
-      const px = (x + 0.5) * cell - FOG_SPAN / 2, py = (y + 0.5) * cell - FOG_SPAN / 2;
-      if (Math.hypot(px - wx, py - wy) <= rad) g[y * FOG_N + x] = 1;
-    }
-  }
-}
-function isCellLit(g, wx, wy) {
-  if (!g) return true;
-  const cell = FOG_SPAN / FOG_N;
-  const x = Math.max(0, Math.min(FOG_N - 1, Math.floor((wx + FOG_SPAN / 2) / cell)));
-  const y = Math.max(0, Math.min(FOG_N - 1, Math.floor((wy + FOG_SPAN / 2) / cell)));
-  return !!g[y * FOG_N + x];
+function hash2(i) {
+  let x = Math.imul(i ^ 0x9e3779b9, 0x85ebca6b);
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+  return ((x ^ (x >>> 16)) >>> 0) / 4294967295;
 }
 
-/** 绘制巨型「崩塌圣坛」(半径 2100) + 三阶段动态氛围 + 全部地图机关 */
-export function drawBossArena(rnd, st, me, t) {
-  const ctx = rnd.ctx, s = rnd.cam.s, bm = st.bm || {};
-  const ph = bm.ph || 1;
-  const map = MAPS.bossArena, c = rnd.ws(0, 0), R = map.radius * s;
-  const pulse = 0.5 + 0.5 * Math.sin(t * (ph === 3 ? 6.5 : ph === 2 ? 3.5 : 1.5));
+/** 离屏预渲染高精度真实立体地形底图（纯几何石板/阶梯高台/能量沟槽/裂隙/深渊悬崖，零贴图，60fps） */
+function getBossGroundCanvas(phase) {
+  if (groundCache.has(phase)) return groundCache.get(phase);
+  if (typeof document === 'undefined') return null;
+  const SZ = 1280;
+  const cv = document.createElement('canvas');
+  cv.width = SZ; cv.height = SZ;
+  const ctx = cv.getContext('2d');
+  const cx = SZ / 2, cy = SZ / 2;
+  const sc = SZ / 4600; // covers [-2300, 2300]
+  const R = 2100 * sc;
 
-  // 1. 主竞技场地面（随 Boss 血量 1/2/3 阶段动态升温）
-  ctx.beginPath(); ctx.arc(c.x, c.y, R + 18 * s, 0, TAU);
-  ctx.fillStyle = ph === 3 ? '#1a060a' : ph === 2 ? '#150b0e' : '#090c16'; ctx.fill();
-  const g = ctx.createRadialGradient(c.x, c.y, 40 * s, c.x, c.y, R);
-  if (ph === 3) { g.addColorStop(0, '#330c14'); g.addColorStop(0.6, '#1a0910'); g.addColorStop(1, '#0e060a'); }
-  else if (ph === 2) { g.addColorStop(0, '#281316'); g.addColorStop(0.6, '#150d16'); g.addColorStop(1, '#0c0b14'); }
-  else { g.addColorStop(0, '#181829'); g.addColorStop(0.6, '#101423'); g.addColorStop(1, '#0a0e1a'); }
-  ctx.beginPath(); ctx.arc(c.x, c.y, R, 0, TAU); ctx.fillStyle = g; ctx.fill();
+  // 1. 深渊外围悬崖与虚空底色
+  const bg = ctx.createRadialGradient(cx, cy, R * 0.72, cx, cy, SZ * 0.52);
+  if (phase === 3) { bg.addColorStop(0, '#1e0a12'); bg.addColorStop(0.75, '#0c050a'); bg.addColorStop(1, '#040205'); }
+  else if (phase === 2) { bg.addColorStop(0, '#1a0f18'); bg.addColorStop(0.75, '#0a0710'); bg.addColorStop(1, '#04040a'); }
+  else { bg.addColorStop(0, '#0f172a'); bg.addColorStop(0.75, '#070b14'); bg.addColorStop(1, '#03050a'); }
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, SZ, SZ);
 
-  // 几何符文同心环与放射线
-  ctx.save();
-  ctx.strokeStyle = ph === 3 ? `rgba(255,45,75,${0.18 + pulse * 0.16})` : ph === 2 ? `rgba(249,115,22,${0.13 + pulse * 0.10})` : 'rgba(251,191,36,0.08)';
-  ctx.lineWidth = Math.max(1, 2 * s);
-  for (const r of [420, 780, 1280, 1680]) { ctx.beginPath(); ctx.arc(c.x, c.y, r * s, 0, TAU); ctx.stroke(); }
-  for (let i = 0; i < 12; i++) {
-    const a = (i * 30) * Math.PI / 180;
-    ctx.beginPath(); ctx.moveTo(c.x + Math.cos(a) * 180 * s, c.y + Math.sin(a) * 180 * s);
-    ctx.lineTo(c.x + Math.cos(a) * R, c.y + Math.sin(a) * R); ctx.stroke();
-  }
-  // 外边界光环（Phase 3 暗红高频警戒脉冲）
-  ctx.beginPath(); ctx.arc(c.x, c.y, R, 0, TAU);
-  ctx.lineWidth = (ph === 3 ? 6 : 4) * s;
-  ctx.strokeStyle = ph === 3 ? `rgba(255,42,75,${0.55 + pulse * 0.35})` : ph === 2 ? 'rgba(249,115,22,0.55)' : 'rgba(251,191,36,0.38)';
-  ctx.stroke();
-  ctx.restore();
-
-  // 2. 图外「清除者安全庇护所」（西南 225° 外扩舱 + 青蓝色能量门廊）
-  const sc = BOSS_MODE.sanctuary, sp = rnd.ws(sc.x, sc.y), sr = sc.r * s;
-  ctx.save();
-  // 连接门廊
-  const g0 = rnd.ws(-1420, 1420), g1 = rnd.ws(-1640, 1640);
-  ctx.strokeStyle = 'rgba(56,189,248,0.28)'; ctx.lineWidth = sc.gateHalfW * 2 * s; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(g0.x, g0.y); ctx.lineTo(g1.x, g1.y); ctx.stroke();
-  // 庇护舱本体
-  ctx.beginPath(); ctx.arc(sp.x, sp.y, sr, 0, TAU);
-  ctx.fillStyle = me.team === 0 ? 'rgba(14,116,144,0.88)' : 'rgba(14,42,58,0.92)';
-  ctx.fill();
-  ctx.lineWidth = 4 * s; ctx.strokeStyle = '#38bdf8'; ctx.stroke();
-  // 医疗十字标识
-  ctx.fillStyle = me.team === 0 ? 'rgba(186,230,253,0.45)' : 'rgba(52,211,153,0.45)';
-  ctx.fillRect(sp.x - 10 * s, sp.y - 36 * s, 20 * s, 72 * s);
-  ctx.fillRect(sp.x - 36 * s, sp.y - 10 * s, 72 * s, 20 * s);
-  ctx.fillStyle = '#bae6fd'; ctx.font = `bold ${Math.max(10, 13 * s)}px system-ui`; ctx.textAlign = 'center';
-  ctx.fillText(me.team === 0 ? '安全隔离区 (视野屏蔽)' : '清除者庇护所 · +12%HP/s', sp.x, sp.y + 62 * s);
-  ctx.restore();
-
-  // 3. 2 条极速星能风道（南北对称，动态流线箭头）
-  ctx.save();
-  for (const wt of BOSS_MODE.windTunnels) {
-    const p0 = rnd.ws(wt.x0, wt.y - wt.hh), p1 = rnd.ws(wt.x1, wt.y + wt.hh);
-    ctx.fillStyle = 'rgba(56,189,248,0.11)'; ctx.strokeStyle = 'rgba(56,189,248,0.38)'; ctx.lineWidth = 2 * s;
-    ctx.fillRect(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y); ctx.strokeRect(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y);
-    const off = (t * 220) % 160;
-    ctx.strokeStyle = 'rgba(125,211,252,0.55)'; ctx.lineWidth = 2.5 * s;
-    for (let x = wt.x0 + off; x < wt.x1 - 40; x += 160) {
-      const q = rnd.ws(x, wt.y);
-      ctx.beginPath(); ctx.moveTo(q.x - 14 * s, q.y - 18 * s); ctx.lineTo(q.x + 12 * s, q.y); ctx.lineTo(q.x - 14 * s, q.y + 18 * s); ctx.stroke();
-    }
-  }
-  ctx.restore();
-
-  // 4. 4 处外围隐身草丛
-  if (map.brush) {
-    ctx.save();
-    for (const b of map.brush) {
-      const q = rnd.ws(b.x, b.y);
-      ctx.beginPath(); ctx.ellipse(q.x, q.y, b.rx * s, b.ry * s, (b.a || 0) * Math.PI / 180, 0, TAU);
-      ctx.fillStyle = 'rgba(16,185,129,0.16)'; ctx.fill();
-      ctx.strokeStyle = 'rgba(52,211,153,0.42)'; ctx.lineWidth = 2 * s; ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  // 5. 4 处弹射跃迁踏板
-  ctx.save();
-  for (const pd of BOSS_MODE.launchPads) {
-    const q = rnd.ws(pd.x, pd.y), pr = pd.r * s;
-    ctx.beginPath(); ctx.arc(q.x, q.y, pr, 0, TAU);
-    ctx.fillStyle = 'rgba(251,191,36,0.16)'; ctx.fill();
-    ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 2.5 * s; ctx.stroke();
-    const ang = Math.atan2(pd.dy, pd.dx);
-    ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(ang);
-    ctx.strokeStyle = '#fde047'; ctx.lineWidth = 3 * s;
-    for (const ox of [-10, 8]) {
-      ctx.beginPath(); ctx.moveTo((ox - 10) * s, -14 * s); ctx.lineTo((ox + 8) * s, 0); ctx.lineTo((ox - 10) * s, 14 * s); ctx.stroke();
-    }
-    ctx.restore();
-  }
-  ctx.restore();
-
-  // 6. 2 对对角跃迁传送门
-  ctx.save();
-  for (const pt of BOSS_MODE.portals) {
-    const q = rnd.ws(pt.x, pt.y), pr = pt.r * s;
-    ctx.beginPath(); ctx.arc(q.x, q.y, pr, 0, TAU);
-    ctx.fillStyle = pt.color + '26'; ctx.fill();
-    ctx.strokeStyle = pt.color; ctx.lineWidth = 3 * s;
-    ctx.setLineDash([10 * s, 6 * s]); ctx.lineDashOffset = -t * 36 * s; ctx.stroke(); ctx.setLineDash([]);
-    ctx.beginPath(); ctx.arc(q.x, q.y, pr * 0.45, 0, TAU); ctx.fillStyle = pt.color + '55'; ctx.fill();
-  }
-  ctx.restore();
-
-  // 7. 2 座超载能量圣坛
-  if (bm.sh) {
-    ctx.save();
-    for (const sh of bm.sh) {
-      const q = rnd.ws(sh.x, sh.y), r = sh.r * s;
-      ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, TAU);
-      ctx.fillStyle = sh.ac ? 'rgba(250,204,21,0.15)' : 'rgba(148,163,184,0.06)'; ctx.fill();
-      ctx.strokeStyle = sh.ac ? '#facc15' : 'rgba(148,163,184,0.28)'; ctx.lineWidth = 3 * s; ctx.stroke();
-      if (sh.pr > 0) {
-        ctx.beginPath(); ctx.arc(q.x, q.y, r + 5 * s, -Math.PI / 2, -Math.PI / 2 + TAU * sh.pr);
-        ctx.strokeStyle = sh.tm === 0 ? '#ff2a4b' : '#34d399'; ctx.lineWidth = 5 * s; ctx.stroke();
-      }
-      ctx.fillStyle = sh.ac ? '#fde047' : '#94a3b8'; ctx.font = `bold ${Math.max(9, 12 * s)}px system-ui`; ctx.textAlign = 'center';
-      ctx.fillText(sh.ac ? '能量圣坛' : `圣坛 ${Math.ceil(sh.cd)}s`, q.x, q.y + 4 * s);
-    }
-    ctx.restore();
-  }
-
-  // 8. 9 台核心破译台（上限 6 台）
-  if (bm.ci) {
-    ctx.save();
-    for (const ci of bm.ci) {
-      const q = rnd.ws(ci.x, ci.y), r = ci.r * s;
-      ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, TAU);
-      ctx.fillStyle = ci.dn ? 'rgba(52,211,153,0.12)' : ci.lk ? 'rgba(100,116,139,0.06)' : 'rgba(56,189,248,0.08)'; ctx.fill();
-      ctx.strokeStyle = ci.dn ? '#34d399' : ci.lk ? '#475569' : '#38bdf8'; ctx.lineWidth = 2 * s; ctx.stroke();
-      // 中心全息菱形
-      ctx.beginPath(); ctx.moveTo(q.x, q.y - 20 * s); ctx.lineTo(q.x + 18 * s, q.y); ctx.lineTo(q.x, q.y + 20 * s); ctx.lineTo(q.x - 18 * s, q.y); ctx.closePath();
-      ctx.fillStyle = ci.dn ? '#10b981' : ci.lk ? '#334155' : '#0284c7'; ctx.fill();
-      if (ci.pr > 0 && !ci.dn) {
-        ctx.beginPath(); ctx.arc(q.x, q.y, 30 * s, -Math.PI / 2, -Math.PI / 2 + TAU * ci.pr);
-        ctx.strokeStyle = '#fde047'; ctx.lineWidth = 4 * s; ctx.stroke();
-      }
-      ctx.fillStyle = '#e2e8f0'; ctx.font = `bold ${Math.max(9, 11 * s)}px system-ui`; ctx.textAlign = 'center';
-      const lbl = ci.dn ? '已破译' : ci.lk ? '已锁闭' : ci.wk > 0 ? `破译 ${Math.round(ci.pr * 100)}% (${ci.wk}人)` : '破译台';
-      ctx.fillText(lbl, q.x, q.y + 36 * s);
-    }
-    ctx.restore();
-  }
-
-  // 9. 4 座四角护盾锚点机关
-  if (bm.py) {
-    ctx.save();
-    for (const py of bm.py) {
-      const q = rnd.ws(py.x, py.y), r = py.r * s;
-      // 指向中心稳定核心的能量导轨
-      ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(c.x, c.y);
-      ctx.strokeStyle = bm.core && bm.core.shT > 0 ? 'rgba(56,189,248,0.45)' : 'rgba(56,189,248,0.08)';
-      ctx.lineWidth = (bm.core && bm.core.shT > 0 ? 4 : 1.5) * s; ctx.stroke();
-      ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, TAU);
-      ctx.fillStyle = py.cd > 0 ? 'rgba(71,85,105,0.12)' : 'rgba(56,189,248,0.16)'; ctx.fill();
-      ctx.strokeStyle = py.cd > 0 ? '#64748b' : '#38bdf8'; ctx.lineWidth = 2.5 * s; ctx.stroke();
-      if (py.pr > 0) {
-        ctx.beginPath(); ctx.arc(q.x, q.y, r + 4 * s, -Math.PI / 2, -Math.PI / 2 + TAU * py.pr);
-        ctx.strokeStyle = '#67e8f9'; ctx.lineWidth = 5 * s; ctx.stroke();
-      }
-      ctx.fillStyle = '#bae6fd'; ctx.font = `bold ${Math.max(9, 11 * s)}px system-ui`; ctx.textAlign = 'center';
-      ctx.fillText(py.cd > 0 ? `护盾 ${Math.ceil(py.cd)}s` : '核心护盾', q.x, q.y + 4 * s);
-    }
-    ctx.restore();
-  }
-
-  // 10. 4 座轨道蓄能炮台 + 1.0s 激光预警 + 飞行炮弹
-  if (bm.tu) {
-    ctx.save();
-    for (const tu of bm.tu) {
-      const q = rnd.ws(tu.x, tu.y), r = tu.r * s;
-      ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, TAU);
-      ctx.fillStyle = tu.cd > 0 ? 'rgba(71,85,105,0.12)' : 'rgba(244,63,94,0.12)'; ctx.fill();
-      ctx.strokeStyle = tu.cd > 0 ? '#64748b' : '#f43f5e'; ctx.lineWidth = 2.5 * s; ctx.stroke();
-      // 炮塔六边形底座
-      ctx.beginPath();
-      for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; ctx[i ? 'lineTo' : 'moveTo'](q.x + Math.cos(a) * 24 * s, q.y + Math.sin(a) * 24 * s); }
-      ctx.closePath(); ctx.fillStyle = '#1e293b'; ctx.fill(); ctx.strokeStyle = '#fb7185'; ctx.stroke();
-      if (tu.ld > 0) {
-        ctx.beginPath(); ctx.arc(q.x, q.y, r + 4 * s, -Math.PI / 2, -Math.PI / 2 + TAU * tu.ld);
-        ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 5 * s; ctx.stroke();
-      }
-      if (tu.wn) {
-        const tp = rnd.ws(tu.wn[0], tu.wn[1]);
-        ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(tp.x, tp.y);
-        ctx.strokeStyle = 'rgba(255,42,75,0.75)'; ctx.lineWidth = 3 * s; ctx.setLineDash([8 * s, 6 * s]); ctx.stroke(); ctx.setLineDash([]);
-        ctx.beginPath(); ctx.arc(tp.x, tp.y, BOSS_EXT.turretShellR * s, 0, TAU);
-        ctx.fillStyle = `rgba(255,42,75,${0.18 + tu.wn[2] * 0.25})`; ctx.fill();
-        ctx.strokeStyle = '#ff2a4b'; ctx.lineWidth = 3 * s; ctx.stroke();
-      }
-      ctx.fillStyle = '#fda4af'; ctx.font = `bold ${Math.max(9, 11 * s)}px system-ui`; ctx.textAlign = 'center';
-      ctx.fillText(tu.cd > 0 ? `炮台 ${Math.ceil(tu.cd)}s` : tu.ld > 0 ? `装弹 ${Math.round(tu.ld * 100)}%` : '轨道炮台', q.x, q.y + 38 * s);
-    }
-    if (bm.shl) {
-      for (const sh of bm.shl) {
-        const p = rnd.ws(sh[0], sh[1]), tp = rnd.ws(sh[2], sh[3]);
-        ctx.beginPath(); ctx.arc(tp.x, tp.y, BOSS_EXT.turretShellR * s, 0, TAU);
-        ctx.strokeStyle = 'rgba(255,42,75,0.6)'; ctx.lineWidth = 2 * s; ctx.stroke();
-        ctx.beginPath(); ctx.arc(p.x, p.y, 16 * s, 0, TAU); ctx.fillStyle = '#ff2a4b'; ctx.fill();
-        ctx.strokeStyle = '#fde047'; ctx.lineWidth = 3 * s; ctx.stroke();
-      }
-    }
-    ctx.restore();
-  }
-
-  // 11. 4 处熔核晶柱（可打爆爆炸）
-  if (bm.cr) {
-    ctx.save();
-    for (const cr of bm.cr) {
-      if (cr.hp <= 0) continue;
-      const q = rnd.ws(cr.x, cr.y), r = BOSS_MODE.crystalRadius * s;
-      ctx.beginPath();
-      for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + t * 0.5; ctx[i ? 'lineTo' : 'moveTo'](q.x + Math.cos(a) * r, q.y + Math.sin(a) * r); }
-      ctx.closePath(); ctx.fillStyle = '#c026d3'; ctx.fill(); ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2.5 * s; ctx.stroke();
-      // 微血条
-      const bw = 46 * s; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(q.x - bw / 2, q.y - r - 12 * s, bw, 5 * s);
-      ctx.fillStyle = '#f0abfc'; ctx.fillRect(q.x - bw / 2, q.y - r - 12 * s, bw * (cr.hp / cr.mhp), 5 * s);
-    }
-    ctx.restore();
-  }
-
-  // 12. 静态双圈石柱 + 6 面可破坏战术墙 + 4 处边缘深渊封印墙
-  ctx.save();
-  for (const pl of map.pillars) {
-    const q = rnd.ws(pl.x, pl.y), r = pl.r * s;
-    ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, TAU);
-    ctx.fillStyle = '#162033'; ctx.fill();
-    ctx.strokeStyle = ph === 3 ? '#fb7185' : ph === 2 ? '#f97316' : '#334155'; ctx.lineWidth = 3 * s; ctx.stroke();
-  }
-  if (bm.wl) {
-    for (const wl of bm.wl) {
-      const q = rnd.ws(wl.x, wl.y), r = wl.r * s;
-      if (wl.br) {
-        // 残骸痕迹
-        ctx.beginPath(); ctx.arc(q.x, q.y, r * 0.72, 0, TAU);
-        ctx.fillStyle = 'rgba(100,116,139,0.12)'; ctx.fill();
-        ctx.strokeStyle = 'rgba(100,116,139,0.22)'; ctx.lineWidth = 1.5 * s; ctx.setLineDash([5 * s, 5 * s]); ctx.stroke(); ctx.setLineDash([]);
-        continue;
-      }
-      ctx.beginPath();
-      for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; ctx[i ? 'lineTo' : 'moveTo'](q.x + Math.cos(a) * r, q.y + Math.sin(a) * r); }
-      ctx.closePath();
-      ctx.fillStyle = wl.sl ? '#3b0764' : '#1e293b'; ctx.fill();
-      ctx.strokeStyle = wl.ft ? '#fbbf24' : wl.sl ? '#e879f9' : '#94a3b8';
-      ctx.lineWidth = (wl.ft ? 5 : 3) * s; ctx.stroke();
-      // 裂纹指示（轻裂 / 濒碎）
-      const ratio = wl.hp / Math.max(1, wl.mhp);
-      if (ratio < 0.75) {
-        ctx.strokeStyle = wl.sl ? '#f472b6' : '#fb923c'; ctx.lineWidth = 2 * s;
-        ctx.beginPath(); ctx.moveTo(q.x - r * 0.4, q.y - r * 0.3); ctx.lineTo(q.x, q.y); ctx.lineTo(q.x + r * 0.35, q.y + r * 0.4); ctx.stroke();
-      }
-      // 墙体血条
-      const bw = r * 1.4; ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect(q.x - bw / 2, q.y - r - 12 * s, bw, 6 * s);
-      ctx.fillStyle = wl.ft ? '#fbbf24' : wl.sl ? '#e879f9' : '#38bdf8';
-      ctx.fillRect(q.x - bw / 2, q.y - r - 12 * s, bw * ratio, 6 * s);
-    }
-  }
-  ctx.restore();
-
-  // 13. 地图随机一次性强化技能球（仅清除者可拾取）
-  if (bm.pu) {
-    ctx.save();
-    for (const pu of bm.pu) {
-      const spec = BOSS_MODE.powerups.find(x => x.id === pu.k) || { color: '#34d399', name: '强化' };
-      const q = rnd.ws(pu.x, pu.y), pr = (26 + Math.sin(t * 5) * 4) * s;
-      ctx.beginPath(); ctx.arc(q.x, q.y, pr, 0, TAU);
-      ctx.fillStyle = spec.color + '33'; ctx.fill();
-      ctx.strokeStyle = spec.color; ctx.lineWidth = 3 * s; ctx.stroke();
-      ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.max(9, 11 * s)}px system-ui`; ctx.textAlign = 'center';
-      ctx.fillText(spec.name, q.x, q.y - pr - 6 * s);
-    }
-    ctx.restore();
-  }
-
-  // 14. 地图中心 (0, 0)「稳定核心」
-  if (bm.core) {
-    const cr = BOSS_MODE.coreRadius * s, core = bm.core;
-    const locked = !core.ul || core.shT > 0;
-    ctx.save();
-    ctx.beginPath(); ctx.arc(c.x, c.y, cr, 0, TAU);
-    ctx.fillStyle = locked ? 'rgba(14,165,233,0.22)' : 'rgba(249,115,22,0.28)'; ctx.fill();
-    // 旋转内晶核
-    ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(t * (locked ? 0.8 : 2.2));
+  // 外围深渊岩壁锯齿峭壁与熔岩/虚空裂隙
+  for (let i = 0; i < 36; i++) {
+    const a = (i / 36) * TAU;
+    const r0 = R + 10, r1 = R + 28 + hash2(i * 7 + 1) * 38;
     ctx.beginPath();
-    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; ctx[i ? 'lineTo' : 'moveTo'](Math.cos(a) * cr * 0.68, Math.sin(a) * cr * 0.68); }
-    ctx.closePath();
-    ctx.fillStyle = locked ? '#38bdf8' : '#fb923c'; ctx.fill();
-    ctx.strokeStyle = locked ? '#bae6fd' : '#fde047'; ctx.lineWidth = 3 * s; ctx.stroke();
-    ctx.restore();
-    // 无敌六边形护盾
-    if (locked) {
-      ctx.beginPath(); ctx.arc(c.x, c.y, cr + 14 * s, 0, TAU);
-      ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 4 * s; ctx.setLineDash([12 * s, 6 * s]); ctx.stroke(); ctx.setLineDash([]);
-    }
-    // 核心血条与状态
-    const bw = 110 * s;
-    ctx.fillStyle = 'rgba(0,0,0,0.75)'; ctx.fillRect(c.x - bw / 2, c.y - cr - 26 * s, bw, 8 * s);
-    ctx.fillStyle = locked ? '#38bdf8' : '#f97316';
-    ctx.fillRect(c.x - bw / 2, c.y - cr - 26 * s, bw * (core.hp / Math.max(1, core.mhp)), 8 * s);
-    ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.max(10, 12 * s)}px system-ui`; ctx.textAlign = 'center';
-    const txt = !core.ul ? `稳定核心 · 锁闭 ${Math.ceil(core.ulT)}s` : core.shT > 0 ? `核心护盾保护 ${Math.ceil(core.shT)}s` : `稳定核心 ${core.hp}/${core.mhp}`;
-    ctx.fillText(txt, c.x, c.y - cr - 32 * s);
+    ctx.moveTo(cx + Math.cos(a - 0.08) * r0, cy + Math.sin(a - 0.08) * r0);
+    ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    ctx.lineTo(cx + Math.cos(a + 0.08) * r0, cy + Math.sin(a + 0.08) * r0);
+    ctx.fillStyle = phase === 3 ? '#250c15' : '#111827';
+    ctx.fill();
+  }
+
+  // 2. 主圣坛外城墙基座投射阴影 + 厚实立体石崖外环
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx + 8, cy + 12, R + 8, 0, TAU);
+  ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fill();
+  ctx.restore();
+
+  // 圣坛多层石质台面（外环 -> 中阶 -> 内核圣坛）
+  const tiers = [
+    { r: R, fill: phase === 3 ? '#1e1218' : phase === 2 ? '#1a1520' : '#151e30', rim: phase === 3 ? '#7f1d1d' : phase === 2 ? '#7c2d12' : '#334155', sh: 10 },
+    { r: 1460 * sc, fill: phase === 3 ? '#24141b' : phase === 2 ? '#1e1824' : '#192438', rim: phase === 3 ? '#991b1b' : phase === 2 ? '#9a3412' : '#3b4e6b', sh: 8 },
+    { r: 740 * sc, fill: phase === 3 ? '#2a161e' : phase === 2 ? '#231b29' : '#1e2c44', rim: phase === 3 ? '#b91c1c' : phase === 2 ? '#c2410c' : '#475569', sh: 7 },
+  ];
+  for (const tr of tiers) {
+    // 阶梯落差阴影
+    ctx.beginPath(); ctx.arc(cx + 4, cy + 6, tr.r + 3, 0, TAU);
+    ctx.fillStyle = 'rgba(2,6,16,0.52)'; ctx.fill();
+    // 石质台面
+    ctx.beginPath(); ctx.arc(cx, cy, tr.r, 0, TAU);
+    ctx.fillStyle = tr.fill; ctx.fill();
+    // 斜角高光边 + 阶梯暗缘
+    ctx.lineWidth = 4; ctx.strokeStyle = tr.rim; ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, tr.r - 3, Math.PI * 0.85, Math.PI * 1.85);
+    ctx.lineWidth = 1.6; ctx.strokeStyle = 'rgba(226,232,240,0.12)'; ctx.stroke();
+  }
+
+  // 3. 放射状风化大石板接缝 + 同心石砖纹理（纯几何建筑感）
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, R - 2, 0, TAU); ctx.clip();
+  ctx.strokeStyle = 'rgba(2,6,16,0.45)'; ctx.lineWidth = 1.3;
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * TAU;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * (160 * sc), cy + Math.sin(a) * (160 * sc));
+    ctx.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R);
+    ctx.stroke();
+  }
+  for (const rr of [420, 980, 1220, 1720, 1940]) {
+    ctx.beginPath(); ctx.arc(cx, cy, rr * sc, 0, TAU);
+    ctx.strokeStyle = 'rgba(2,6,16,0.36)'; ctx.lineWidth = 1.2; ctx.stroke();
+  }
+  // 随机石板明暗色差（真实石材拼接，绝不单调）
+  for (let i = 0; i < 160; i++) {
+    const ang = hash2(i * 11 + 3) * TAU;
+    const rad = (240 + hash2(i * 11 + 5) * 1760) * sc;
+    const w = (28 + hash2(i * 11 + 7) * 52) * sc;
+    const h = (18 + hash2(i * 11 + 9) * 32) * sc;
+    ctx.save();
+    ctx.translate(cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad);
+    ctx.rotate(ang);
+    ctx.fillStyle = hash2(i * 13) > 0.5 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.08)';
+    ctx.fillRect(-w / 2, -h / 2, w, h);
     ctx.restore();
   }
+
+  // 4. 嵌地发光能量管道沟槽（8 条主干道连接中心稳定核心）
+  const conduitCol = phase === 3 ? 'rgba(255,42,75,0.45)' : phase === 2 ? 'rgba(251,146,60,0.36)' : 'rgba(56,189,248,0.28)';
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * TAU;
+    const x1 = cx + Math.cos(a) * (170 * sc), y1 = cy + Math.sin(a) * (170 * sc);
+    const x2 = cx + Math.cos(a) * (1980 * sc), y2 = cy + Math.sin(a) * (1980 * sc);
+    ctx.strokeStyle = 'rgba(2,6,16,0.75)'; ctx.lineWidth = 7 * sc * 3.5;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.strokeStyle = conduitCol; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  }
+
+  // 5. 风化地面裂缝（阶段 2/3 裂缝涌出灼烧熔岩光）
+  const crackCount = phase === 3 ? 42 : phase === 2 ? 26 : 14;
+  for (let i = 0; i < crackCount; i++) {
+    const ang = hash2(i * 17 + 1) * TAU;
+    const rStart = (280 + hash2(i * 17 + 2) * 1550) * sc;
+    let px = cx + Math.cos(ang) * rStart, py = cy + Math.sin(ang) * rStart;
+    ctx.beginPath(); ctx.moveTo(px, py);
+    for (let s = 0; s < 4; s++) {
+      const da = ang + (hash2(i * 31 + s) - 0.5) * 1.4;
+      const step = (26 + hash2(i * 37 + s) * 44) * sc;
+      px += Math.cos(da) * step; py += Math.sin(da) * step;
+      ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = phase === 3 ? 'rgba(255,60,80,0.48)' : phase === 2 ? 'rgba(251,146,60,0.32)' : 'rgba(2,6,16,0.55)';
+    ctx.lineWidth = phase === 3 ? 2.2 : 1.5;
+    ctx.stroke();
+  }
+
+  // 6. 外城墙堡垒垛口与钢铁护栏（r = 2100 实体城墙厚重感）
+  for (let i = 0; i < 48; i++) {
+    const a = (i / 48) * TAU;
+    // 西南角留出庇护所合金门廊通道口
+    if (a > Math.PI * 0.68 && a < Math.PI * 0.82) continue;
+    ctx.save();
+    ctx.translate(cx + Math.cos(a) * (R - 2), cy + Math.sin(a) * (R - 2));
+    ctx.rotate(a);
+    ctx.fillStyle = phase === 3 ? '#3f1520' : '#263248';
+    ctx.fillRect(-6, -11, 14, 22);
+    ctx.strokeStyle = phase === 3 ? '#ef4444' : '#64748b'; ctx.lineWidth = 1.2;
+    ctx.strokeRect(-6, -11, 14, 22);
+    ctx.restore();
+  }
+  ctx.restore();
+
+  // 7. 固定石柱（2 圈共 12 根立体八角石柱：投射阴影 + 柱身厚度 + 斜角顶面）
+  for (const pl of MAPS.bossArena.pillars) {
+    const px = cx + pl.x * sc, py = cy + pl.y * sc, pr = pl.r * sc;
+    // 地面投射阴影
+    ctx.beginPath(); ctx.arc(px + 6, py + 8, pr + 2, 0, TAU);
+    ctx.fillStyle = 'rgba(0,0,0,0.58)'; ctx.fill();
+    // 立体侧壁底座
+    ctx.beginPath(); ctx.arc(px, py + 4, pr, 0, TAU);
+    ctx.fillStyle = '#0f172a'; ctx.fill();
+    // 八角柱顶面
+    ctx.beginPath();
+    for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4 + Math.PI / 8; ctx[k ? 'lineTo' : 'moveTo'](px + Math.cos(a) * pr, py + Math.sin(a) * pr); }
+    ctx.closePath();
+    ctx.fillStyle = phase === 3 ? '#321720' : '#273449'; ctx.fill();
+    ctx.strokeStyle = phase === 3 ? '#b91c1c' : '#64748b'; ctx.lineWidth = 1.8; ctx.stroke();
+    // 顶部镶嵌符文圆环
+    ctx.beginPath(); ctx.arc(px, py, pr * 0.45, 0, TAU);
+    ctx.strokeStyle = conduitCol; ctx.lineWidth = 1.4; ctx.stroke();
+  }
+
+  groundCache.set(phase, cv);
+  return cv;
 }
 
-/** 绘制 Boss 专属技能区域（四向激光、坍缩落雷、死域骨牢、万骸汲魂、末日跃击、庇护穹顶） */
-export function drawZonesBoss(rnd, st, me, t) {
-  if (!st.zb || !st.zb.length) return;
-  const ctx = rnd.ctx, s = rnd.cam.s;
+/** 绘制立体八角/圆柱建筑块（投射阴影 + 侧壁厚度 + 斜角顶面 + 铆钉/裂纹） */
+function drawExtrudedBlock(ctx, x, y, r, s, opts) {
+  const { sides = 6, topCol, sideCol, rimCol, glowCol, hpPct = 1, rot = 0, height = 14 } = opts;
+  const h = height * s;
+  // 1. 地面方向性投射阴影
   ctx.save();
-  for (const z of st.zb) {
-    const p = rnd.ws(z.x, z.y);
-    if (z.k === 'crossLaser') {
-      for (let i = 0; i < 4; i++) {
-        const a = z.a + i * Math.PI / 2;
-        const x2 = p.x + Math.cos(a) * z.l * s, y2 = p.y + Math.sin(a) * z.l * s;
-        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(x2, y2);
-        ctx.lineCap = 'round';
-        ctx.lineWidth = (z.ac ? z.w : Math.max(4, z.w * 0.25)) * s;
-        ctx.strokeStyle = z.ac ? 'rgba(255,42,75,0.82)' : 'rgba(251,191,36,0.45)';
-        ctx.stroke();
-        if (z.ac) { ctx.lineWidth = z.w * 0.35 * s; ctx.strokeStyle = '#fde047'; ctx.stroke(); }
-      }
-    } else if (z.k === 'collapseStrike') {
-      const r = z.r * s;
-      ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, TAU);
-      ctx.fillStyle = `rgba(255,42,75,${0.15 + z.p * 0.35})`; ctx.fill();
-      ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 3 * s; ctx.stroke();
-      ctx.beginPath(); ctx.arc(p.x, p.y, r * z.p, 0, TAU); ctx.strokeStyle = '#ff2a4b'; ctx.stroke();
-    } else if (z.k === 'boneCage') {
-      const r = z.r * s;
-      ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, TAU);
-      ctx.fillStyle = z.ac ? 'rgba(56,189,248,0.16)' : 'rgba(226,232,240,0.08)'; ctx.fill();
-      ctx.strokeStyle = z.ac ? '#e2e8f0' : '#38bdf8'; ctx.lineWidth = (z.ac ? 5 : 2.5) * s;
-      ctx.setLineDash(z.ac ? [10 * s, 6 * s] : [6 * s, 6 * s]); ctx.stroke(); ctx.setLineDash([]);
-    } else if (z.k === 'soulDrain') {
-      const r = z.r * s;
-      ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, TAU);
-      ctx.fillStyle = `rgba(56,189,248,${0.12 + z.p * 0.25})`; ctx.fill();
-      ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 3 * s; ctx.stroke();
-    } else if (z.k === 'doomLeap') {
-      const r = z.r * s;
-      ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, TAU);
-      ctx.fillStyle = z.ac ? 'rgba(249,115,22,0.28)' : `rgba(249,115,22,${0.14 + z.p * 0.3})`; ctx.fill();
-      ctx.strokeStyle = z.ac ? '#fb923c' : '#fde047'; ctx.lineWidth = 3.5 * s; ctx.stroke();
-    } else if (z.k === 'aegisDome') {
-      const r = z.r * s;
-      ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, TAU);
-      ctx.fillStyle = 'rgba(251,191,36,0.16)'; ctx.fill();
-      ctx.strokeStyle = '#fde047'; ctx.lineWidth = 4 * s; ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(x + h * 0.65, y + h * 0.85, r * 1.06, r * 0.92, 0, 0, TAU);
+  ctx.fillStyle = 'rgba(0,0,0,0.52)'; ctx.fill();
+  ctx.restore();
+
+  // 2. 立体侧壁厚度
+  ctx.save();
+  ctx.beginPath();
+  for (let i = 0; i < sides; i++) {
+    const a = rot + (i / sides) * TAU;
+    ctx[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * r, y + h * 0.55 + Math.sin(a) * r);
+  }
+  ctx.closePath();
+  ctx.fillStyle = sideCol; ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.65)'; ctx.lineWidth = 1.5 * s; ctx.stroke();
+
+  // 3. 斜角顶面
+  ctx.beginPath();
+  for (let i = 0; i < sides; i++) {
+    const a = rot + (i / sides) * TAU;
+    ctx[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * r, y - h * 0.25 + Math.sin(a) * r);
+  }
+  ctx.closePath();
+  ctx.fillStyle = topCol; ctx.fill();
+  ctx.strokeStyle = rimCol; ctx.lineWidth = 2.4 * s; ctx.stroke();
+
+  // 顶部内斜角高光
+  ctx.beginPath();
+  for (let i = 0; i < sides; i++) {
+    const a = rot + (i / sides) * TAU;
+    ctx[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * r * 0.68, y - h * 0.25 + Math.sin(a) * r * 0.68);
+  }
+  ctx.closePath();
+  ctx.strokeStyle = glowCol || 'rgba(226,232,240,0.22)'; ctx.lineWidth = 1.4 * s; ctx.stroke();
+
+  // 掉血真实裂纹与剥落碎片
+  if (hpPct < 0.85) {
+    const cracks = hpPct < 0.4 ? 4 : 2;
+    ctx.strokeStyle = hpPct < 0.4 ? '#fb923c' : '#020617';
+    ctx.lineWidth = (hpPct < 0.4 ? 2.4 : 1.6) * s;
+    for (let k = 0; k < cracks; k++) {
+      const a = rot + k * 1.57 + 0.3;
+      ctx.beginPath();
+      ctx.moveTo(x, y - h * 0.25);
+      ctx.lineTo(x + Math.cos(a) * r * 0.45, y - h * 0.25 + Math.sin(a) * r * 0.45);
+      ctx.lineTo(x + Math.cos(a + 0.25) * r * 0.88, y - h * 0.25 + Math.sin(a + 0.25) * r * 0.88);
+      ctx.stroke();
     }
   }
   ctx.restore();
 }
 
-/** 绘制 6 名专属英雄与召唤物（骸骨守卫/裂隙噬魂兽/侦察机器人）纯矢量造型；返回 true 表示已绘制 */
+export function updateClientFog() {}
+
+/** 绘制 Boss 讨伐模式真实立体主战场 + 全部交互机关 */
+export function drawBossArena(rnd, st, me, t) {
+  const ctx = rnd.ctx, s = rnd.cam.s, bm = st.bm;
+  const phase = (bm && bm.ph) || 1;
+
+  // 1. 离屏缓存的高精度石质立体地形底图（单次 drawImage，稳稳 60fps）
+  const gcv = getBossGroundCanvas(phase);
+  if (gcv) {
+    const tl = rnd.ws(-2300, -2300);
+    const span = 4600 * s;
+    ctx.drawImage(gcv, tl.x, tl.y, span, span);
+  }
+
+  // 2. 图外安全庇护所（西南角合金掩体堡垒 + 强化门廊通道 + 温暖青绿照明光晕）
+  const scfg = BOSS_MODE.sanctuary;
+  const sp = rnd.ws(scfg.x, scfg.y), sr = scfg.r * s;
+  const isBossView = me && me.team === 0;
+  ctx.save();
+  // 门廊合金走廊（连接主场地与安全庇护所）
+  const g0 = rnd.ws(-1480, 1480), g1 = rnd.ws(-1600, 1600);
+  ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 170 * s; ctx.lineCap = 'butt';
+  ctx.beginPath(); ctx.moveTo(g0.x, g0.y); ctx.lineTo(g1.x, g1.y); ctx.stroke();
+  ctx.strokeStyle = 'rgba(52,211,153,0.45)'; ctx.lineWidth = 3 * s;
+  ctx.beginPath(); ctx.moveTo(g0.x, g0.y); ctx.lineTo(g1.x, g1.y); ctx.stroke();
+  // 庇护所厚重投射阴影 + 钢制外墙
+  ctx.beginPath(); ctx.arc(sp.x + 8 * s, sp.y + 10 * s, sr + 10 * s, 0, TAU);
+  ctx.fillStyle = 'rgba(0,0,0,0.62)'; ctx.fill();
+  ctx.beginPath(); ctx.arc(sp.x, sp.y, sr, 0, TAU);
+  if (isBossView) {
+    ctx.fillStyle = '#090d16'; ctx.fill();
+    ctx.strokeStyle = 'rgba(148,163,184,0.35)'; ctx.lineWidth = 8 * s; ctx.stroke();
+  } else {
+    const sg = ctx.createRadialGradient(sp.x, sp.y, sr * 0.1, sp.x, sp.y, sr);
+    sg.addColorStop(0, '#0f3d33'); sg.addColorStop(0.7, '#092420'); sg.addColorStop(1, '#061717');
+    ctx.fillStyle = sg; ctx.fill();
+    ctx.strokeStyle = '#34d399'; ctx.lineWidth = 7 * s; ctx.stroke();
+    // 庇护所内部治疗地砖十字网格
+    ctx.strokeStyle = 'rgba(52,211,153,0.22)'; ctx.lineWidth = 2 * s;
+    ctx.beginPath(); ctx.arc(sp.x, sp.y, sr * 0.52, 0, TAU); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(sp.x - sr * 0.35, sp.y); ctx.lineTo(sp.x + sr * 0.35, sp.y); ctx.moveTo(sp.x, sp.y - sr * 0.35); ctx.lineTo(sp.x, sp.y + sr * 0.35); ctx.stroke();
+    ctx.fillStyle = 'rgba(167,243,208,0.85)'; ctx.font = `700 ${Math.max(10, 15 * s)}px system-ui`; ctx.textAlign = 'center';
+    ctx.fillText('安全庇护所 · 禁入/高速回血', sp.x, sp.y - sr * 0.62);
+  }
+  ctx.restore();
+
+  if (!bm) return;
+
+  // 3. 2 条星风疾驰风道（立体导流光带 + 流动气旋）
+  for (const wt of BOSS_MODE.windTunnels || []) {
+    const a = rnd.ws(wt.x1, wt.y1), b = rnd.ws(wt.x2, wt.y2);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(14,165,233,0.16)'; ctx.lineWidth = wt.w * s; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    ctx.strokeStyle = 'rgba(125,211,252,0.55)'; ctx.lineWidth = 3 * s; ctx.setLineDash([18 * s, 14 * s]); ctx.lineDashOffset = -t * 95 * s;
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    ctx.restore();
+  }
+
+  // 4. 4 处高空弹射板（立体机械液压平台 + 动态箭头）
+  for (const pd of BOSS_MODE.launchPads || []) {
+    const p = rnd.ws(pd.x, pd.y), pr = pd.r * s;
+    drawExtrudedBlock(ctx, p.x, p.y, pr, s, { sides: 8, topCol: '#1e293b', sideCol: '#090e1a', rimCol: '#38bdf8', glowCol: 'rgba(56,189,248,0.45)', height: 7 });
+    const ang = Math.atan2(pd.dy, pd.dx);
+    ctx.save(); ctx.translate(p.x, p.y - 2 * s); ctx.rotate(ang);
+    ctx.strokeStyle = '#7dd3fc'; ctx.lineWidth = 2.6 * s;
+    const off = ((t * 28) % 14 - 7) * s;
+    ctx.beginPath(); ctx.moveTo(-10 * s + off, -10 * s); ctx.lineTo(8 * s + off, 0); ctx.lineTo(-10 * s + off, 10 * s); ctx.stroke();
+    ctx.restore();
+  }
+
+  // 5. 4 座跃迁传送门（立体环状石基 + 旋转虫洞漩涡）
+  for (const pt of BOSS_MODE.portals || []) {
+    const p = rnd.ws(pt.x, pt.y), pr = pt.r * s;
+    const col = pt.id < 2 ? '#38bdf8' : '#c084fc';
+    drawExtrudedBlock(ctx, p.x, p.y, pr, s, { sides: 12, topCol: '#0f172a', sideCol: '#020617', rimCol: col, glowCol: col, height: 8 });
+    ctx.save(); ctx.translate(p.x, p.y - 2 * s); ctx.rotate(t * 2.4 * (pt.id % 2 ? -1 : 1));
+    ctx.beginPath(); ctx.arc(0, 0, pr * 0.65, 0, Math.PI * 1.4);
+    ctx.strokeStyle = col; ctx.lineWidth = 3 * s; ctx.stroke();
+    ctx.restore();
+  }
+
+  // 6. 2 座超载能量圣坛（立体祭坛底座 + 占领进度光环）
+  for (const sh of bm.sh || []) {
+    const p = rnd.ws(sh.x, sh.y), pr = sh.r * s;
+    drawExtrudedBlock(ctx, p.x, p.y, pr, s, { sides: 8, topCol: sh.ac ? '#2a1d0c' : '#131b2c', sideCol: '#070b14', rimCol: sh.ac ? '#fbbf24' : '#475569', glowCol: sh.ac ? 'rgba(251,191,36,0.6)' : null, height: 10 });
+    if (sh.ac && sh.pr > 0) {
+      ctx.beginPath(); ctx.arc(p.x, p.y - 2 * s, pr + 6 * s, -Math.PI / 2, -Math.PI / 2 + sh.pr * TAU);
+      ctx.strokeStyle = sh.tm === 0 ? '#ff2a4b' : '#34d399'; ctx.lineWidth = 5 * s; ctx.stroke();
+    }
+  }
+
+  // 7. 4 座四角核心护盾锚点
+  for (const py of bm.py || []) {
+    const p = rnd.ws(py.x, py.y), pr = py.r * s;
+    const ready = bm.core && bm.core.ul && py.cd <= 0;
+    drawExtrudedBlock(ctx, p.x, p.y, pr, s, { sides: 6, topCol: ready ? '#0e2c3f' : '#151c2c', sideCol: '#060a12', rimCol: ready ? '#38bdf8' : '#475569', height: 9 });
+    if (py.pr > 0) {
+      ctx.beginPath(); ctx.arc(p.x, p.y - 2 * s, pr + 5 * s, -Math.PI / 2, -Math.PI / 2 + py.pr * TAU);
+      ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 4.5 * s; ctx.stroke();
+    }
+  }
+
+  // 8. 9 台核心破译台（立体终端机台 + 破译光环）
+  for (const ci of bm.ci || []) {
+    const p = rnd.ws(ci.x, ci.y), pr = ci.r * s;
+    const rim = ci.dn ? '#34d399' : ci.lk ? '#475569' : '#38bdf8';
+    drawExtrudedBlock(ctx, p.x, p.y, pr * 0.86, s, { sides: 4, rot: Math.PI / 4, topCol: ci.dn ? '#0c2f24' : '#132036', sideCol: '#060a14', rimCol: rim, height: 11 });
+    if (!ci.dn && !ci.lk && ci.pr > 0) {
+      ctx.beginPath(); ctx.arc(p.x, p.y - 2 * s, pr + 4 * s, -Math.PI / 2, -Math.PI / 2 + Math.min(1, ci.pr / BOSS_EXT.cipherSoloTime) * TAU);
+      ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 4 * s; ctx.stroke();
+    }
+  }
+
+  // 9. 4 座巨型轨道防卫炮台（立体八角炮座 + 双管轨道炮 + 红色激光预警）
+  for (const tu of bm.tu || []) {
+    const p = rnd.ws(tu.x, tu.y), pr = tu.r * s;
+    drawExtrudedBlock(ctx, p.x, p.y, pr, s, { sides: 8, topCol: '#241a15', sideCol: '#09070a', rimCol: tu.cd > 0 ? '#475569' : '#fb923c', height: 14 });
+    if (tu.ld > 0) {
+      ctx.beginPath(); ctx.arc(p.x, p.y - 3 * s, pr + 6 * s, -Math.PI / 2, -Math.PI / 2 + tu.ld * TAU);
+      ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 4.5 * s; ctx.stroke();
+    }
+    if (tu.wn) {
+      const tp = rnd.ws(tu.wn[0], tu.wn[1]);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(248,113,113,0.8)'; ctx.lineWidth = 3 * s; ctx.setLineDash([10 * s, 6 * s]);
+      ctx.beginPath(); ctx.moveTo(p.x, p.y - 4 * s); ctx.lineTo(tp.x, tp.y); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(tp.x, tp.y, BOSS_EXT.turretBlastR * s, 0, TAU);
+      ctx.fillStyle = `rgba(239,68,68,${0.15 + tu.wn[2] * 0.25})`; ctx.fill();
+      ctx.strokeStyle = '#f87171'; ctx.lineWidth = 2.5 * s; ctx.stroke();
+      ctx.restore();
+    }
+  }
+  // 飞行中的重型轨道炮弹
+  for (const shl of bm.shl || []) {
+    const p = rnd.ws(shl[0], shl[1]);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(p.x, p.y, 14 * s, 0, TAU);
+    ctx.fillStyle = '#fb923c'; ctx.fill();
+    ctx.strokeStyle = '#fef08a'; ctx.lineWidth = 3 * s; ctx.stroke();
+    ctx.restore();
+  }
+
+  // 10. 6 面可破坏战术墙体 + 4 处边缘深渊封印墙（真实厚重立体建筑墙体 + 裂纹剥落 + 血条）
+  for (const wl of bm.wl || []) {
+    if (wl.br) continue;
+    const p = rnd.ws(wl.x, wl.y), pr = wl.r * s;
+    const hpPct = wl.hp / Math.max(1, wl.mhp);
+    drawExtrudedBlock(ctx, p.x, p.y, pr, s, {
+      sides: wl.sl ? 8 : 6,
+      topCol: wl.sl ? '#28113a' : wl.ft ? '#3b2b12' : '#263347',
+      sideCol: wl.sl ? '#12051e' : '#0b111e',
+      rimCol: wl.sl ? '#c084fc' : wl.ft ? '#fbbf24' : '#94a3b8',
+      glowCol: wl.sl ? 'rgba(232,121,249,0.55)' : wl.ft ? 'rgba(251,191,36,0.65)' : 'rgba(148,163,184,0.28)',
+      hpPct,
+      height: wl.sl ? 22 : 18,
+    });
+    // 墙体血条（掉血或加固时显示）
+    if (hpPct < 0.99 || wl.ft) {
+      const bw = Math.max(36, pr * 1.4), bh = Math.max(4, 5 * s);
+      ctx.fillStyle = 'rgba(2,6,23,0.85)'; ctx.fillRect(p.x - bw / 2, p.y - pr - 16 * s, bw, bh);
+      ctx.fillStyle = wl.sl ? '#c084fc' : wl.ft ? '#fbbf24' : '#94a3b8';
+      ctx.fillRect(p.x - bw / 2, p.y - pr - 16 * s, bw * hpPct, bh);
+    }
+  }
+
+  // 11. 4 座熔核晶柱（立体晶体柱 + 灼热内芯）
+  for (const cr of bm.cr || []) {
+    if (cr.hp <= 0) continue;
+    const p = rnd.ws(cr.x, cr.y), pr = 34 * s;
+    drawExtrudedBlock(ctx, p.x, p.y, pr, s, { sides: 5, rot: t * 0.4, topCol: '#7c2d12', sideCol: '#290d06', rimCol: '#fb923c', glowCol: '#fde047', hpPct: cr.hp / Math.max(1, cr.mhp), height: 16 });
+  }
+
+  // 12. 地图中心 (0,0) 稳定核心（立体圣坛基座 + 悬浮旋转核心 + 护盾穹顶）
+  const cp = rnd.ws(0, 0), coreR = BOSS_MODE.coreRadius * s;
+  const cUnlocked = bm.core && bm.core.ul;
+  const cShielded = bm.core && bm.core.shT > 0;
+  drawExtrudedBlock(ctx, cp.x, cp.y, coreR * 1.15, s, {
+    sides: 8, topCol: cUnlocked ? '#2d1c0c' : '#0f253d', sideCol: '#050a14',
+    rimCol: cShielded ? '#38bdf8' : cUnlocked ? '#facc15' : '#38bdf8',
+    glowCol: cUnlocked ? 'rgba(250,204,21,0.7)' : 'rgba(56,189,248,0.6)',
+    hpPct: bm.core ? bm.core.hp / Math.max(1, bm.core.mhp) : 1,
+    height: 16,
+  });
+  ctx.save();
+  ctx.translate(cp.x, cp.y - 6 * s); ctx.rotate(t * 1.4);
+  ctx.beginPath();
+  for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; ctx[i ? 'lineTo' : 'moveTo'](Math.cos(a) * coreR * 0.55, Math.sin(a) * coreR * 0.55); }
+  ctx.closePath();
+  ctx.fillStyle = cUnlocked ? '#fde047' : '#7dd3fc'; ctx.fill();
+  ctx.restore();
+  if (!cUnlocked || cShielded) {
+    ctx.beginPath(); ctx.arc(cp.x, cp.y - 4 * s, coreR * 1.38 + Math.sin(t * 4) * 3 * s, 0, TAU);
+    ctx.fillStyle = 'rgba(56,189,248,0.14)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(125,211,252,0.85)'; ctx.lineWidth = 3 * s; ctx.stroke();
+  }
+
+  // 13. 清除者专属随机一次性道具
+  for (const pu of bm.pu || []) {
+    const p = rnd.ws(pu.x, pu.y), pr = (pu.r || 22) * s;
+    const col = pu.k === 'heal' ? '#34d399' : pu.k === 'shield' ? '#38bdf8' : '#fbbf24';
+    ctx.save();
+    ctx.beginPath(); ctx.arc(p.x, p.y, pr + Math.sin(t * 5) * 3 * s, 0, TAU);
+    ctx.fillStyle = 'rgba(15,23,42,0.85)'; ctx.fill();
+    ctx.strokeStyle = col; ctx.lineWidth = 3 * s; ctx.stroke();
+    ctx.beginPath(); ctx.arc(p.x, p.y, pr * 0.45, 0, TAU); ctx.fillStyle = col; ctx.fill();
+    ctx.restore();
+  }
+
+  // 14. 沉浸氛围漂浮光粒 / 火星余烬（零分配，稳 60fps）
+  ctx.save();
+  const moteCol = phase === 3 ? 'rgba(255,90,90,0.55)' : phase === 2 ? 'rgba(251,146,60,0.45)' : 'rgba(125,211,252,0.32)';
+  ctx.fillStyle = moteCol;
+  for (let i = 0; i < 32; i++) {
+    const sx = ((hash2(i * 19 + 1) * 1.2 + t * (0.015 + hash2(i * 23) * 0.02)) % 1) * rnd.w;
+    const sy = ((hash2(i * 19 + 2) * 1.2 - t * (0.012 + hash2(i * 29) * 0.025)) % 1 + 1) % 1 * rnd.h;
+    const sz = 1.4 + hash2(i * 31) * 2.2;
+    ctx.beginPath(); ctx.arc(sx, sy, sz, 0, TAU); ctx.fill();
+  }
+  ctx.restore();
+}
+
+export function drawZonesBoss(rnd, st, me, t) {
+  const ctx = rnd.ctx, s = rnd.cam.s;
+  for (const z of st.z || []) {
+    if (z.k === 'crossLaser') {
+      const p = rnd.ws(z.x, z.y);
+      const frac = Math.max(0, Math.min(1, (z.t - (z.wn || 0)) / Math.max(0.1, z.d || 1)));
+      const ang0 = (z.a0 || 0) + (z.rot || 0) * frac;
+      const active = z.t >= (z.wn || 0);
+      ctx.save();
+      for (let b = 0; b < 4; b++) {
+        const a = ang0 + b * Math.PI / 2;
+        const p2 = rnd.ws(z.x + Math.cos(a) * z.len, z.y + Math.sin(a) * z.len);
+        ctx.strokeStyle = active ? 'rgba(255,42,75,0.88)' : 'rgba(255,42,75,0.28)';
+        ctx.lineWidth = (active ? z.w : z.w * 0.45) * s; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+      }
+      ctx.restore();
+    } else if (z.k === 'collapseStrike' || z.k === 'abyssRift' || z.k === 'aegisDome') {
+      const p = rnd.ws(z.x, z.y), r = (z.r || 120) * s;
+      ctx.save();
+      ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, TAU);
+      ctx.fillStyle = z.k === 'aegisDome' ? 'rgba(250,204,21,0.16)' : 'rgba(255,42,75,0.18)'; ctx.fill();
+      ctx.strokeStyle = z.k === 'aegisDome' ? '#fde047' : '#ff2a4b'; ctx.lineWidth = 2.5 * s; ctx.stroke();
+      ctx.restore();
+    }
+  }
+}
+
+/** 6 名 Boss 专属角色 + 侦察机器人 + 骸骨守卫 + 裂隙噬魂兽实体绘制 */
 export function drawBossUnitBody(rnd, u, p, R, t, st) {
   const ctx = rnd.ctx, s = rnd.cam.s;
-  // 1. 侦察机器人
-  if (u.dr !== undefined) {
-    ctx.save();
-    const isAct = st.bm && st.bm.ad === u.dr;
-    ctx.beginPath(); ctx.arc(p.x, p.y, BOSS_EXT.droneVision * s, 0, TAU);
-    ctx.strokeStyle = isAct ? 'rgba(255,42,75,0.28)' : 'rgba(255,42,75,0.10)'; ctx.lineWidth = 2 * s; ctx.stroke();
-    ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, TAU);
+  // 地面接触阴影（所有 Boss 单位均有真实接地感）
+  ctx.save();
+  ctx.beginPath(); ctx.ellipse(p.x + 4 * s, p.y + 6 * s, R * 1.02, R * 0.72, 0, 0, TAU);
+  ctx.fillStyle = 'rgba(0,0,0,0.48)'; ctx.fill();
+  ctx.restore();
+
+  if (u.dr !== undefined && u.dr >= 0) {
+    ctx.save(); ctx.translate(p.x, p.y);
+    ctx.beginPath(); ctx.arc(0, 0, R, 0, TAU);
     ctx.fillStyle = '#1e1b2e'; ctx.fill();
-    ctx.strokeStyle = isAct ? '#fde047' : '#ff2a4b'; ctx.lineWidth = (isAct ? 3.5 : 2) * s; ctx.stroke();
-    // 机械扫描眼
-    ctx.beginPath(); ctx.arc(p.x + Math.cos(u.f) * R * 0.35, p.y + Math.sin(u.f) * R * 0.35, R * 0.38, 0, TAU);
-    ctx.fillStyle = '#ff2a4b'; ctx.fill();
-    ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.max(9, 10 * s)}px system-ui`; ctx.textAlign = 'center';
-    ctx.fillText('#' + (u.dr + 1), p.x, p.y - R - 5 * s);
+    ctx.strokeStyle = '#ff2a4b'; ctx.lineWidth = 2.5 * s; ctx.stroke();
+    ctx.rotate(t * 3);
+    ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 2 * s;
+    ctx.beginPath(); ctx.arc(0, 0, R * 1.35, 0, Math.PI * 0.8); ctx.stroke();
     ctx.restore();
     return true;
   }
-  // 2. 骸骨守卫 / 裂隙噬魂兽
   if (u.gd || u.rf) {
     ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(u.f);
     ctx.beginPath();
@@ -435,8 +509,6 @@ export function drawBossUnitBody(rnd, u, p, R, t, st) {
     ctx.restore();
     return true;
   }
-
-  // 3. 6 名 Boss 模式专属英雄
   if (!['yuanhe', 'haihuang', 'zaie', 'liehe', 'shenglv', 'tiebi'].includes(u.h)) return false;
   ctx.save(); ctx.translate(p.x, p.y);
   if (u.h === 'yuanhe') {
@@ -476,14 +548,12 @@ export function drawBossUnitBody(rnd, u, p, R, t, st) {
 export function drawBossExtras(r, u, p, R, t, state) {
   const ctx = r.ctx, s = r.cam.s;
   if (u.ib && !u.dead) {
-    // Boss 巨型霸体光环
     ctx.save();
     ctx.beginPath(); ctx.arc(p.x, p.y, (u.r + 12 + Math.sin(t * 5) * 4) * s, 0, TAU);
-    ctx.strokeStyle = 'rgba(255,42,75,0.55)'; ctx.lineWidth = 3 * s; ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,42,75,0.58)'; ctx.lineWidth = 3 * s; ctx.stroke();
     ctx.restore();
   }
   if (u.sw) {
-    // 铁壁力场拦截盾
     const cx = u.x + u.sw.ax * u.sw.dist, cy = u.y + u.sw.ay * u.sw.dist;
     const px = -u.sw.ay * u.sw.hw, py = u.sw.ax * u.sw.hw;
     const a = r.ws(cx - px, cy - py), b = r.ws(cx + px, cy + py);
@@ -494,24 +564,107 @@ export function drawBossExtras(r, u, p, R, t, state) {
   }
 }
 
-/** 清除者视角 580px 主视野外柔和径向战争迷雾压暗遮罩 */
+/** 清除者 580px 主视野压暗迷雾 + 阶段暗角压迫感 + 巨型 Boss 临近微震代入感 */
 export function drawBossVisionFog(r, state, meInfo) {
   const mySlot = typeof meInfo === 'object' ? meInfo.slot : meInfo;
   const me = state.u && state.u.find(u => u.s === mySlot && !u.dead);
-  if (!me || me.tm !== 1) return;
-  const ctx = r.ctx, s = r.cam.s, p = r.ws(me.x, me.y);
-  const vr = BOSS_EXT.cleanerVision * s;
-  ctx.save();
-  const g = ctx.createRadialGradient(p.x, p.y, vr * 0.72, p.x, p.y, vr * 1.18);
-  g.addColorStop(0, 'rgba(4,8,18,0)');
-  g.addColorStop(0.75, 'rgba(4,8,18,0.38)');
-  g.addColorStop(1, 'rgba(4,8,18,0.72)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, r.w, r.h);
-  ctx.restore();
+  const bm = state.bm;
+  const ctx = r.ctx, s = r.cam.s;
+
+  // 1. 清除者视角：580px 主视野外径向迷雾 + Boss 近距离临近震感
+  if (me && me.tm === 1) {
+    const p = r.ws(me.x, me.y);
+    const vr = BOSS_EXT.cleanerVision * s;
+    ctx.save();
+    const g = ctx.createRadialGradient(p.x, p.y, vr * 0.72, p.x, p.y, vr * 1.18);
+    g.addColorStop(0, 'rgba(4,8,18,0)');
+    g.addColorStop(0.75, 'rgba(4,8,18,0.40)');
+    g.addColorStop(1, 'rgba(4,8,18,0.74)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, r.w, r.h);
+    ctx.restore();
+
+    // 巨型 Boss 靠近清除者时产生轻微压迫震感（代入感拉满，不晕屏）
+    const bossU = state.u.find(u => u.ib && !u.dead && !u.hid);
+    if (bossU) {
+      const dist = Math.hypot(bossU.x - me.x, bossU.y - me.y);
+      if (dist < 440 && (bossU.ms > 40 || bossU.cast)) {
+        const pulse = (1 - dist / 440) * 2.4;
+        if (Math.sin(performance.now() * 0.018) > 0.72) r.shake = Math.max(r.shake, pulse);
+      }
+    }
+  }
+
+  // 2. 阶段 2/3 全局沉浸暗角与血红警报呼吸光晕
+  if (bm && bm.ph >= 2) {
+    const pulse = 0.5 + 0.5 * Math.sin(performance.now() * (bm.ph === 3 ? 0.006 : 0.0035));
+    const alpha = bm.ph === 3 ? 0.14 + pulse * 0.14 : 0.07 + pulse * 0.06;
+    ctx.save();
+    const vg = ctx.createRadialGradient(r.w / 2, r.h / 2, Math.min(r.w, r.h) * 0.34, r.w / 2, r.h / 2, Math.max(r.w, r.h) * 0.68);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, `rgba(220,24,56,${alpha.toFixed(3)})`);
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, r.w, r.h);
+    ctx.restore();
+  }
 }
 
-/** 左下/左上圆形 Boss 模式小地图（Boss 全图地形已知 vs 清除者 32x32 团队共享探索迷雾） */
+/** Boss 模式全场景镜头震动 + 冲击波视觉反馈 */
+export function onEventBoss(rnd, e, v, s) {
+  if (!v || !v.bm) return;
+  const shake = amt => { rnd.shake = Math.max(rnd.shake, amt); };
+  switch (e.e) {
+    case 'reconEnd':
+      shake(24);
+      rnd.addFx({ type: 'ring', x: e.x || 0, y: e.y || 0, r0: 30, r1: 420, col: '#ff2a4b', lw: 8, dur: 650 });
+      break;
+    case 'bossPhase':
+      shake(28);
+      rnd.addFx({ type: 'ring', x: e.x || 0, y: e.y || 0, r0: 40, r1: 460, col: e.ph === 3 ? '#ff2a4b' : '#fb923c', lw: 9, dur: 700 });
+      rnd.addFx({ type: 'flash', x: e.x || 0, y: e.y || 0, r: 260, col: '#ff2a4b', dur: 380 });
+      break;
+    case 'wallBreak':
+      shake(16);
+      rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 15, r1: 180, col: '#94a3b8', lw: 6, dur: 450 });
+      break;
+    case 'sealBreak':
+      shake(22);
+      rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 20, r1: 280, col: '#c084fc', lw: 8, dur: 580 });
+      break;
+    case 'wallFortify':
+    case 'tacCast':
+      shake(e.id === 'rift_quake' ? 15 : 10);
+      if (e.x !== undefined) rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 16, r1: 160, col: '#fbbf24', lw: 5, dur: 420 });
+      break;
+    case 'turretFire':
+      shake(10);
+      break;
+    case 'shellBoom':
+    case 'crystalBoom':
+      shake(18);
+      rnd.addFx({ type: 'ring', x: e.x, y: e.y, r0: 20, r1: 280, col: '#fb923c', lw: 7, dur: 520 });
+      break;
+    case 'coreUnlock':
+      shake(15);
+      rnd.addFx({ type: 'ring', x: 0, y: 0, r0: 30, r1: 360, col: '#facc15', lw: 7, dur: 600 });
+      break;
+    case 'coreDead':
+      shake(30);
+      rnd.addFx({ type: 'ring', x: 0, y: 0, r0: 40, r1: 540, col: '#ff2a4b', lw: 10, dur: 800 });
+      break;
+    case 'collapseStrike':
+    case 'rampageSlam':
+    case 'orbitalPierce':
+    case 'bastionBurst':
+    case 'shrineCap':
+      shake(14);
+      break;
+    case 'dmg':
+      if (e.a >= 140) shake(Math.min(11, 4 + e.a / 90));
+      break;
+  }
+}
+
 function isExplored(bm, x, y) {
   if (!bm || !bm.fg) return true;
   const cx = Math.max(0, Math.min(31, Math.floor((x + 2200) / (4400 / 32))));
@@ -521,6 +674,7 @@ function isExplored(bm, x, y) {
   return !!(nib & (8 >> (idx & 3)));
 }
 
+/** 圆形 Boss 模式小地图（Boss 全图地形已知 vs 清除者 32x32 团队共享探索迷雾） */
 export function drawBossMinimap(r, state, meInfo, t) {
   const bm = state.bm;
   if (!bm) return;
@@ -540,7 +694,6 @@ export function drawBossMinimap(r, state, meInfo, t) {
   ctx.strokeStyle = isBossView ? 'rgba(255,42,75,0.65)' : 'rgba(52,211,153,0.65)'; ctx.lineWidth = 2; ctx.stroke();
   ctx.beginPath(); ctx.arc(cx, cy, mr, 0, TAU); ctx.clip();
 
-  // 清除者视角：绘制未探索区域的暗色战争迷雾底
   if (!isBossView && bm.fg) {
     ctx.fillStyle = 'rgba(2,6,16,0.92)';
     ctx.fillRect(cx - mr, cy - mr, mr * 2, mr * 2);
@@ -557,33 +710,27 @@ export function drawBossMinimap(r, state, meInfo, t) {
     }
   }
 
-  // 安全庇护所（仅对清除者显示内部）
   const scfg = BOSS_MODE.sanctuary;
   if (!isBossView) {
     ctx.beginPath(); ctx.arc(tx(scfg.x), ty(scfg.y), scfg.r * sc, 0, TAU);
     ctx.fillStyle = 'rgba(16,185,129,0.38)'; ctx.fill();
   }
-  // 墙体（仅已探索区域显示）
   for (const wl of bm.wl || []) {
     if (wl.br || !vis(wl.x, wl.y)) continue;
     ctx.beginPath(); ctx.arc(tx(wl.x), ty(wl.y), Math.max(2, wl.r * sc), 0, TAU);
     ctx.fillStyle = wl.sl ? '#a855f7' : '#94a3b8'; ctx.fill();
   }
-  // 9 座破译台
   for (const ci of bm.ci || []) {
     if (!vis(ci.x, ci.y)) continue;
     ctx.fillStyle = ci.dn ? '#34d399' : ci.lk ? '#475569' : '#38bdf8';
     ctx.fillRect(tx(ci.x) - 2, ty(ci.y) - 2, 4, 4);
   }
-  // 4 座炮台
   for (const tu of bm.tu || []) {
     if (!vis(tu.x, tu.y)) continue;
     ctx.fillStyle = '#fb923c'; ctx.fillRect(tx(tu.x) - 2, ty(tu.y) - 2, 4, 4);
   }
-  // 地图中心稳定核心（双方始终已知）
   ctx.beginPath(); ctx.arc(tx(0), ty(0), 5, 0, TAU);
   ctx.fillStyle = bm.core && bm.core.ul ? '#facc15' : '#38bdf8'; ctx.fill();
-  // 单位点位
   for (const u of state.u || []) {
     if (u.dead || u.hid || u.st || u.wl || u.cr) continue;
     if (!isBossView && u.ib && !bm.sc && me && Math.hypot(u.x - me.x, u.y - me.y) > BOSS_EXT.cleanerVision + 80) continue;
