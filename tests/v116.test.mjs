@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createWorld, tick, setInput, snapshot } from '../shared/engine/world.js';
 import { setPrep } from '../shared/engine/matchFlow.js';
 import { createAI, aiThink, bossFillHero } from '../shared/engine/ai.js';
-import { BOSS_EXT } from '../shared/config/bossMode.js';
+import { BOSS_EXT, BOSS_MODE as BM161 } from '../shared/config/bossMode.js';
 import { BOSS_LAB, LAB_RECT_WALLS, LAB_IRON_DOORS } from '../shared/config/bossLab.js';
 import { BOSS_ONLY_HEROES, CLEANER_ONLY_HEROES } from '../shared/config/heroes/bossHeroes.js';
 import { castBossTactical } from '../shared/engine/bossMode.js';
@@ -161,4 +161,15 @@ test('v1.16.0: all 6 exclusive heroes + regular heroes deal real basic attack da
       assert.ok(sawProj || target.hp < hpBefore, `${hid} ranged basic attack fired projectile`);
     }
   }
+});
+
+test('v1.16.1: 6-8 min pacing values', () => {
+  const T = BM161.tiers;
+  assert.deepEqual([T.boss3.coreUnlockAt, T.boss5.coreUnlockAt, T.boss7.coreUnlockAt], [240, 280, 330]);
+  assert.deepEqual([T.boss3.hpMult, T.boss5.hpMult, T.boss7.hpMult], [4.0, 6.8, 10.5]);
+  assert.deepEqual([T.boss3.coreHp, T.boss5.coreHp, T.boss7.coreHp], [2600, 4000, 5600]);
+  assert.deepEqual([T.boss3.buffInterval, T.boss5.buffInterval, T.boss7.buffInterval], [40, 42, 45]);
+  assert.equal(BOSS_EXT.cipherSoloTime, 60); assert.equal(BOSS_EXT.cipherExtendSec, 25);
+  assert.equal(BOSS_EXT.turretLoadTime, 3.0); assert.equal(BOSS_EXT.turretCd, 18);
+  assert.equal(BOSS_EXT.respawnBase, 10); assert.equal(BOSS_EXT.respawnMax, 14);
 });

@@ -109,20 +109,20 @@ export const BOSS_MODE = {
   maxTenacity: 0.80,        // 韧性安全上限
   tiers: {
     boss3: {
-      id: 'boss3', players: 3, slayers: 2, label: '3人 (~5分)', short: '3人',
-      hpMult: 4.8, coreUnlockAt: 210, coreHp: 3200, buffInterval: 45, dmgBonus: 0.15, msBonus: 0.08, charges: 2, tenacity: 0.45, armor: 0.28, mr: 0.28,
+      id: 'boss3', players: 3, slayers: 2, label: '3人 (~6分)', short: '3人',
+      hpMult: 4.0, coreUnlockAt: 240, coreHp: 2600, buffInterval: 40, dmgBonus: 0.15, msBonus: 0.08, charges: 2, tenacity: 0.45, armor: 0.26, mr: 0.26,
       ccCap: 0.85, burstCapPct: 0.16,
       sizeMult: 1.32, rangeMult: 1.20, buffScale: 1.0, wallHp: 1200, sealWallHp: 1500, revives: 4,
     },
     boss5: {
       id: 'boss5', players: 5, slayers: 4, label: '5人 (~7分)', short: '5人',
-      hpMult: 8.5, coreUnlockAt: 300, coreHp: 5400, buffInterval: 50, dmgBonus: 0.25, msBonus: 0.12, charges: 3, tenacity: 0.60, armor: 0.38, mr: 0.38,
+      hpMult: 6.8, coreUnlockAt: 280, coreHp: 4000, buffInterval: 42, dmgBonus: 0.25, msBonus: 0.12, charges: 3, tenacity: 0.60, armor: 0.35, mr: 0.35,
       ccCap: 0.65, burstCapPct: 0.14,
       sizeMult: 1.52, rangeMult: 1.35, buffScale: 1.45, wallHp: 2200, sealWallHp: 2600, revives: 8,
     },
     boss7: {
-      id: 'boss7', players: 7, slayers: 6, label: '7人 (~11分)', short: '7人',
-      hpMult: 14.0, coreUnlockAt: 480, coreHp: 8800, buffInterval: 60, dmgBonus: 0.35, msBonus: 0.16, charges: 4, tenacity: 0.75, armor: 0.48, mr: 0.48,
+      id: 'boss7', players: 7, slayers: 6, label: '7人 (~8分)', short: '7人',
+      hpMult: 10.5, coreUnlockAt: 330, coreHp: 5600, buffInterval: 45, dmgBonus: 0.35, msBonus: 0.16, charges: 4, tenacity: 0.75, armor: 0.44, mr: 0.44,
       ccCap: 0.50, burstCapPct: 0.12,
       sizeMult: 1.72, rangeMult: 1.50, buffScale: 1.95, wallHp: 3400, sealWallHp: 3800, revives: 12,
     },
@@ -264,30 +264,31 @@ export const BOSS_EXT = {
     { id: 2, x: 720,  y: 1160,  r: 82 },
     { id: 3, x: -720, y: 1160,  r: 82 },
   ],
-  turretLoadTime: 3.5,
+  turretLoadTime: 3.0,
   turretWarn: 1.0,
   turretShellSpeed: 780,
   turretShellR: 88,
   turretDmg: 340,
   turretStun: 0.45,
-  turretCd: 22,
+  turretCd: 18,
   // 9 台核心破译台（单人 90s，多人加速，单局最多完成 6 台后其余 3 台自动锁闭）
   ciphers: Array.from({ length: 9 }, (_, i) => {
     const a = (i * 40 + 18) * Math.PI / 180;
     const rad = i % 2 === 0 ? 1560 : 1280;
     return { id: i, x: Math.round(Math.cos(a) * rad), y: Math.round(Math.sin(a) * rad), r: 170 };
   }),
-  cipherSoloTime: 90,
+  cipherSoloTime: 60,
   cipherMaxDone: 6,
-  cipherExtendSec: 45,      // 核心未解锁时：延长核心解锁倒计时 +45s
-  cipherRelockSec: 18,      // 核心已暴露时：重新锁闭 18s 并回复 25% 血量
-  cipherCoreHealPct: 0.25,
+  cipherExtendSec: 25,      // 核心未解锁时：延长核心解锁倒计时 +25s
+  cipherRelockSec: 15,      // 核心已暴露时：重新锁闭 18s 并回复 25% 血量
+  cipherCoreHealPct: 0.20,
   cipherBossDrain: 0.35,    // Boss 干扰时缓慢倒扣速率（相对 1人速率）
   // 清除者死亡复活时长：12s ~ 18s（随局时微增）
-  respawnBase: 12,
-  respawnMax: 18,
+  respawnBase: 10,
+  respawnMax: 14,
   // 非对称体型、视野与地形探索迷雾
   cleanerSizeMult: 0.88,
+  cleanerMsMult: 1.06,     // v1.16.1 清除者基础移速 +6%
   cleanerVision: 580,
   bossVisionRadius: 920,
   fogGrid: 32,

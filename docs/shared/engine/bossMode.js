@@ -113,6 +113,7 @@ export function applyBossUnit(w, u, p) {
   } else {
     u.isBossHero = false;
     u.bossScale = BOSS_EXT.cleanerSizeMult;
+    if (!u._msBoosted) { u._msBoosted = true; u.baseSpeed = Math.round(u.baseSpeed * (BOSS_EXT.cleanerMsMult || 1)); }
     u.radius = Math.max(14, Math.round(u.radius * BOSS_EXT.cleanerSizeMult));
     u.rangeScale = 1;
     u.baseRangeScale = 1;
