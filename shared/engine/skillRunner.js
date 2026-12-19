@@ -298,6 +298,7 @@ function doBasicHit(w, u, c) {
   if (BASIC3.has(b.kind)) { fireBasic3(w, u, c); return; }
   if (BASIC4.has(b.kind)) { fireBasic4(w, u, c); return; }
   if (BASIC5.has(b.kind)) { fireBasic5(w, u, c); return; }
+  if (BASIC_BOSS.has(b.kind)) { updateCastBoss(w, u, c, b); return; }
   const nh = b.hits.length, idx = u.combo.idx % nh, last = idx === nh - 1;
   const pas = passiveOf(u);
   const range = (b.range + (stillWaterShielded(u) ? pas.rangeBonus : 0) + augVal(u, 'bladeDance', 'rangeBonus')) * rScale(u);

@@ -131,7 +131,7 @@ class LocalSession {
   pick(id) { pickAugment(this.w, 0, id); this.refresh(); }
   reroll() { rerollAugment(this.w, this.mySlot); this.refresh(); }
   pickBossBuff(id) { pickBossBuff(this.w, this.mySlot, id); this.refresh(); }
-  switchDrone(idx) { switchReconDrone(this.w, idx); this.refresh(); }
+  switchDrone(idx) { switchReconDrone(this.w, idx < 0 ? ((this.w.boss ? (this.w.boss.activeDrone + 1) % 5 : 0)) : idx); this.refresh(); }
   close() {}
 }
 
@@ -296,7 +296,7 @@ $('#btn-3v3-create').addEventListener('click', () => { if (needNet()) { $('#mm')
 
 function startSession(s) {
   if (app.session) app.session.close();
-  app.session = s; app.selPassive = null; app.selSpell = null; app.selHero = null; app.uiKey = ''; app.hudKey = ''; app.log = []; app.lastView = null;
+  app.session = s; app.selPassive = null; app.selSpell = null; app.selHero = null; app.selTac = null; app.uiKey = ''; app.hudKey = ''; app.log = []; app.lastView = null;
   rnd.fx = []; rnd.nums = []; rnd.trails.clear();
   document.body.classList.add('in-game');
   $('#lobby').classList.add('hidden');
@@ -701,7 +701,7 @@ function updateOverlay(v) {
   const s = app.session, me = v.pl[s.mySlot], opp = v.pl.find(p => p.tm !== s.myTeam);
   const ov = $('#overlay');
   let key = v.ph;
-  if (v.ph === 'prep') key += '|' + (app.selHero || me.h) + '|' + (app.selPassive || me.pa) + '|' + (app.selSpell || me.sp) + '|' + me.rd + '|' + (opp && opp.rd) + '|' + Math.ceil(v.pt);
+  if (v.ph === 'prep') key += '|' + (app.selHero || me.h) + '|' + (app.selPassive || me.pa) + '|' + (app.selSpell || me.sp) + '|' + (app.selTac || me.tac || '') + '|' + me.rd + '|' + (opp && opp.rd) + '|' + Math.ceil(v.pt);
   else if (v.ph === 'augment') key += '|' + me.of.join(',') + '|' + me.pk + '|' + me.rr + '|' + Math.ceil(v.pt) + '|' + (opp && opp.pk);
   else if (v.ph === 'matchEnd') key += '|' + v.win;
   else key = 'none';
@@ -712,7 +712,7 @@ function updateOverlay(v) {
     const sel = (app.selPassive && hero.passives.some(p => p.id === app.selPassive)) ? app.selPassive : (hero.passives.some(p => p.id === me.pa) ? me.pa : null), selSp = app.selSpell || me.sp || DEFAULT_SPELL, spInfo = SPELLS[selSp];
     ov.className = 'show';
     ov.innerHTML = `<div class="panel prep">
-      <div class="panel-h"><b>准备阶段${isBossMode(v.mode) ? (me.tm === 0 ? ' · Boss' : ' · 清除者') : ''}</b><div class="hero-pick ${isBossMode(v.mode) ? 'boss-pick' : ''}">${heroesForMode(v.mode, me.tm === 0).map(h => `<button class="hcard ${h.id === hero.id ? 'sel' : ''} ${h.bossRole === 'boss' ? 'ex-boss' : h.bossRole === 'cleaner' ? 'ex-cleaner' : ''}" style="--c:${h.color}" data-act="hero" data-id="${h.id}" ${me.rd ? 'disabled' : ''} type="button">${h.bossRole ? `<i class="ex-tag">${h.bossRole === 'boss' ? 'Boss专属' : '清除者'}</i>` : ''}${ICONS['hero_' + h.id] || ''}<span><b>${h.name}</b><small>${h.title}</small></span></button>`).join('')}</div><span class="pill">${Math.ceil(v.pt)}s</span></div>${isBossMode(v.mode) ? `<div class="tac-pick">${(me.tm === 0 ? BOSS_TACTICALS : CLEANER_TACTICALS).map(t => `<button class="tac-card ${(me.tac || (me.tm === 0 ? DEFAULT_BOSS_TAC : DEFAULT_CLEANER_TAC)) === t.id ? 'sel' : ''}" data-act="tac" data-id="${t.id}" ${me.rd ? 'disabled' : ''} type="button"><b>[F] ${t.name} (${t.short})</b><small>${t.desc}</small></button>`).join('')}</div>` : ''}
+      <div class="panel-h"><b>准备阶段${isBossMode(v.mode) ? (me.tm === 0 ? ' · Boss' : ' · 清除者') : ''}</b><div class="hero-pick ${isBossMode(v.mode) ? 'boss-pick' : ''}">${heroesForMode(v.mode, me.tm === 0).map(h => `<button class="hcard ${h.id === hero.id ? 'sel' : ''} ${h.bossRole === 'boss' ? 'ex-boss' : h.bossRole === 'cleaner' ? 'ex-cleaner' : ''}" style="--c:${h.color}" data-act="hero" data-id="${h.id}" ${me.rd ? 'disabled' : ''} type="button">${h.bossRole ? `<i class="ex-tag">${h.bossRole === 'boss' ? 'Boss专属' : '清除者'}</i>` : ''}${ICONS['hero_' + h.id] || ''}<span><b>${h.name}</b><small>${h.title}</small></span></button>`).join('')}</div><span class="pill">${Math.ceil(v.pt)}s</span></div>${isBossMode(v.mode) ? `<div class="tac-pick">${(me.tm === 0 ? BOSS_TACTICALS : CLEANER_TACTICALS).map(t => `<button class="tac-card ${(app.selTac || me.tac || (me.tm === 0 ? DEFAULT_BOSS_TAC : DEFAULT_CLEANER_TAC)) === t.id ? 'sel' : ''}" data-act="tac" data-id="${t.id}" ${me.rd ? 'disabled' : ''} type="button"><b>[F] ${t.name} (${t.short})</b><small>${t.desc}</small></button>`).join('')}</div>` : ''}
       <div class="prep-body">
         <div class="hero-card">
           <div class="hero-top">${ICONS['hero_' + hero.id] ? '<i class="hero-svg">' + ICONS['hero_' + hero.id] + '</i>' : heroIcon()}<div><b>${hero.name}</b><small>${hero.title} · 生命 ${hero.stats.maxHp} · 移速 ${hero.stats.moveSpeed}</small></div></div>
@@ -764,13 +764,15 @@ $('#overlay').addEventListener('click', e => {
   const act = b.dataset.act;
   const curSp = () => app.selSpell || (app.lastView && app.lastView.pl[s.mySlot].sp) || DEFAULT_SPELL;
   const curHero = () => app.selHero || (app.lastView && app.lastView.pl[s.mySlot].h) || DEFAULT_HERO;
-  if (act === 'hero') { if (b.dataset.id !== curHero()) { app.selHero = b.dataset.id; app.selPassive = null; s.prep(null, false, curSp(), app.selHero); } app.uiKey = ''; }
-  else if (act === 'passive') { app.selPassive = b.dataset.id; s.prep(app.selPassive, false, curSp(), curHero()); app.uiKey = ''; }
-  else if (act === 'spell') { app.selSpell = b.dataset.id; s.prep(app.selPassive, false, app.selSpell, curHero()); app.uiKey = ''; }
-  else if (act === 'ready') { s.prep(app.selPassive, true, curSp(), curHero()); app.uiKey = ''; }
+  const curTac = () => app.selTac || (app.lastView && app.lastView.pl[s.mySlot].tac) || (s.myTeam === 0 ? DEFAULT_BOSS_TAC : DEFAULT_CLEANER_TAC);
+  if (act === 'hero') { if (b.dataset.id !== curHero()) { app.selHero = b.dataset.id; app.selPassive = null; s.prep(null, false, curSp(), app.selHero, curTac()); } app.uiKey = ''; }
+  else if (act === 'passive') { app.selPassive = b.dataset.id; s.prep(app.selPassive, false, curSp(), curHero(), curTac()); app.uiKey = ''; }
+  else if (act === 'spell') { app.selSpell = b.dataset.id; s.prep(app.selPassive, false, app.selSpell, curHero(), curTac()); app.uiKey = ''; }
+  else if (act === 'tac') { app.selTac = b.dataset.id; s.prep(app.selPassive, false, curSp(), curHero(), app.selTac); app.uiKey = ''; }
+  else if (act === 'ready') { s.prep(app.selPassive, true, curSp(), curHero(), curTac()); app.uiKey = ''; }
   else if (act === 'aug') { s.pick(b.dataset.id); app.uiKey = ''; }
   else if (act === 'reroll') { s.reroll(); app.uiKey = ''; }
-  else if (act === 'again') startSession(new LocalSession(s.level, s.bestOf || 3, !!s.lane && !s.five, s.peak, !!s.five));
+  else if (act === 'again') startSession(s.bossMode ? new LocalSession(s.level, 3, false, s.peak, false, { mode: s.bossMode, wantBoss: s.myTeam === 0 }) : new LocalSession(s.level, s.bestOf || 3, !!s.lane && !s.five, s.peak, !!s.five));
   else if (act === 'lobby') backToLobby();
   else if (act === 'requeue') { backToLobby(); if (needNet()) net.send({ type: C2S.QUEUE, mode: '1v1' }); }
 });
@@ -778,6 +780,7 @@ $('#overlay').addEventListener('click', e => {
 // ---------- 主循环 ----------
 let last = performance.now();
 function frame(now) {
+  requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   const s = app.session;
   if (!s) { rnd.drawIdle(now); audio.setBgm('calm'); updateBossUi(null, null); }
@@ -806,7 +809,6 @@ function frame(now) {
       updateOverlay(v);
     } else rnd.drawIdle(now);
   }
-  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 document.addEventListener('gesturestart', e => e.preventDefault());

@@ -254,3 +254,16 @@ test('v1.15.0: Peak AI runs smoothly in Boss mode + snapshot integrity', () => {
   assert.ok(snap.bm && snap.bm.core && snap.bm.wl.length === 10);
   assert.ok(typeof snap.bm.fg === 'string' && snap.bm.fg.length === 256);
 });
+
+test('v1.15.1: All 6 exclusive heroes basic attacks execute cleanly without throwing', () => {
+  for (const [bossH, cleanerH] of [['yuanhe', 'liehe'], ['haihuang', 'shenglv'], ['zaie', 'tiebi']]) {
+    const w = startBossWorld('boss3', { bossHero: bossH, cleanerHero: cleanerH });
+    endRecon(w);
+    const b = w.units.find(u => u.playerSlot === 0), c = w.units.find(u => u.playerSlot === 1);
+    b.x = 0; b.y = 0; c.x = 120; c.y = 0; c.inSafe = false;
+    setInput(w, 0, { mx: 0, my: 0, ax: 1, ay: 0, acts: [{ seq: 1, slot: 'basic', ax: 1, ay: 0 }] });
+    setInput(w, 1, { mx: 0, my: 0, ax: -1, ay: 0, acts: [{ seq: 1, slot: 'basic', ax: -1, ay: 0 }] });
+    for (let i = 0; i < 40; i++) stepWorld(w);
+    assert.ok(w.match.roundTime > 0.5);
+  }
+});

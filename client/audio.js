@@ -326,7 +326,7 @@ export class AudioEngine {
     if (this.nextTime < c.currentTime - 0.3) this.nextTime = c.currentTime + 0.05;
     while (this.nextTime < c.currentTime + 0.35) {
       if (!this.muted && this.state !== 'off') { try { this.bgmStep(this.step, this.nextTime); } catch { this.stats.errors++; } }
-      const tempo = this.bgmState === 'boss3' ? 0.74 : this.bgmState === 'boss2' ? 0.86 : 1;
+      const tempo = this.state === 'boss3' ? 0.74 : this.state === 'boss2' ? 0.86 : 1;
       this.nextTime += STEP * tempo; this.step = (this.step + 1) % 64;
     }
   }

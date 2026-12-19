@@ -4,6 +4,7 @@ import { MAPS } from '../shared/config/maps.js';
 
 const TAU = Math.PI * 2;
 const groundCache = new Map(); // phase (1|2|3) -> offscreen HTMLCanvasElement
+let fogCanvas = null, fogCacheKey = '';
 
 function hash2(i) {
   let x = Math.imul(i ^ 0x9e3779b9, 0x85ebca6b);
@@ -15,7 +16,7 @@ function hash2(i) {
 function getBossGroundCanvas(phase) {
   if (groundCache.has(phase)) return groundCache.get(phase);
   if (typeof document === 'undefined') return null;
-  const SZ = 1280;
+  const SZ = 1024;
   const cv = document.createElement('canvas');
   cv.width = SZ; cv.height = SZ;
   const ctx = cv.getContext('2d');
@@ -695,19 +696,20 @@ export function drawBossMinimap(r, state, meInfo, t) {
   ctx.beginPath(); ctx.arc(cx, cy, mr, 0, TAU); ctx.clip();
 
   if (!isBossView && bm.fg) {
-    ctx.fillStyle = 'rgba(2,6,16,0.92)';
-    ctx.fillRect(cx - mr, cy - mr, mr * 2, mr * 2);
-    const cellW = (4400 / 32) * sc;
-    ctx.fillStyle = 'rgba(30,41,59,0.55)';
-    for (let gy = 0; gy < 32; gy++) {
-      for (let gx = 0; gx < 32; gx++) {
-        const idx = gy * 32 + gx;
-        const nib = parseInt(bm.fg[idx >> 2] || '0', 16);
-        if (nib & (8 >> (idx & 3))) {
-          ctx.fillRect(tx(-2200 + gx * (4400 / 32)), ty(-2200 + gy * (4400 / 32)), cellW + 0.6, cellW + 0.6);
+    if (!fogCanvas && typeof document !== 'undefined') { fogCanvas = document.createElement('canvas'); fogCanvas.width = 64; fogCanvas.height = 64; }
+    if (fogCanvas && fogCacheKey !== bm.fg) {
+      fogCacheKey = bm.fg;
+      const fctx = fogCanvas.getContext('2d');
+      fctx.fillStyle = 'rgba(2,6,16,0.92)'; fctx.fillRect(0, 0, 64, 64);
+      fctx.fillStyle = 'rgba(30,41,59,0.6)';
+      for (let gy = 0; gy < 32; gy++) {
+        for (let gx = 0; gx < 32; gx++) {
+          const idx = gy * 32 + gx;
+          if (parseInt(bm.fg[idx >> 2] || '0', 16) & (8 >> (idx & 3))) fctx.fillRect(gx * 2, gy * 2, 2, 2);
         }
       }
     }
+    if (fogCanvas) ctx.drawImage(fogCanvas, cx - mr, cy - mr, mr * 2, mr * 2);
   }
 
   const scfg = BOSS_MODE.sanctuary;
