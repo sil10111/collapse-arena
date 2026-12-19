@@ -473,7 +473,7 @@ export function drawBossUnitBody(rnd, u, p, R, t, st) {
   return true;
 }
 
-export function drawBossUnitExtras(r, u, p, t) {
+export function drawBossExtras(r, u, p, R, t, state) {
   const ctx = r.ctx, s = r.cam.s;
   if (u.ib && !u.dead) {
     // Boss 巨型霸体光环
@@ -495,7 +495,8 @@ export function drawBossUnitExtras(r, u, p, t) {
 }
 
 /** 清除者视角 580px 主视野外柔和径向战争迷雾压暗遮罩 */
-export function drawCleanerVisionFog(r, state, mySlot) {
+export function drawBossVisionFog(r, state, meInfo) {
+  const mySlot = typeof meInfo === 'object' ? meInfo.slot : meInfo;
   const me = state.u && state.u.find(u => u.s === mySlot && !u.dead);
   if (!me || me.tm !== 1) return;
   const ctx = r.ctx, s = r.cam.s, p = r.ws(me.x, me.y);
@@ -511,9 +512,19 @@ export function drawCleanerVisionFog(r, state, mySlot) {
 }
 
 /** 左下/左上圆形 Boss 模式小地图（Boss 全图地形已知 vs 清除者 32x32 团队共享探索迷雾） */
-export function drawBossMinimap(r, state, mySlot, t) {
+function isExplored(bm, x, y) {
+  if (!bm || !bm.fg) return true;
+  const cx = Math.max(0, Math.min(31, Math.floor((x + 2200) / (4400 / 32))));
+  const cy = Math.max(0, Math.min(31, Math.floor((y + 2200) / (4400 / 32))));
+  const idx = cy * 32 + cx;
+  const nib = parseInt(bm.fg[idx >> 2] || '0', 16);
+  return !!(nib & (8 >> (idx & 3)));
+}
+
+export function drawBossMinimap(r, state, meInfo, t) {
   const bm = state.bm;
   if (!bm) return;
+  const mySlot = typeof meInfo === 'object' ? meInfo.slot : meInfo;
   const ctx = r.ctx;
   const me = state.u && state.u.find(u => u.s === mySlot);
   const isBossView = me ? me.tm === 0 : (state.pl && state.pl[mySlot] && state.pl[mySlot].tm === 0);
