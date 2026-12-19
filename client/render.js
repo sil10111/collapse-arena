@@ -1,3 +1,4 @@
+import { isBossMode } from '../shared/config/bossMode.js';
 // 纯几何矢量渲染（Canvas 2D，俯视视角，无任何贴图）
 import { HEROES } from '../shared/config/heroes/index.js';
 import { MAPS } from '../shared/config/maps.js';
