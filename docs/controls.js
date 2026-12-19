@@ -71,6 +71,7 @@ export class Controls {
   fit() {
     const k = Math.max(0.8, Math.min(1.2, Math.min(window.innerWidth / 900, window.innerHeight / 430)));
     this.root.style.setProperty('--k', k.toFixed(3));
+    document.documentElement.style.setProperty('--k', k.toFixed(3));
   }
 
   push(slot, ax = 0, ay = 0, ph) { const a = { slot, ax: Math.round(ax * 1000) / 1000, ay: Math.round(ay * 1000) / 1000, seq: this.seq++ }; if (ph) a.ph = ph; this.acts.push(a); }
