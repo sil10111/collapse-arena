@@ -7,6 +7,7 @@ import { JUNGLE } from './shared/config/jungle.js';
 import { resolveStatic } from './shared/engine/physics.js';
 import { HEROES, HERO_LIST, DEFAULT_HERO, heroesForMode } from './shared/config/heroes/index.js';
 import { isBossMode, bossTierOf, BOSS_TACTICALS, CLEANER_TACTICALS, DEFAULT_BOSS_TAC, DEFAULT_CLEANER_TAC } from './shared/config/bossMode.js';
+import { normBossMap } from './shared/config/bossLab.js';
 import { pickBossBuff, switchReconDrone } from './shared/engine/bossMode.js';
 import { bossFillHero } from './shared/engine/ai.js';
 import { updateBossUi } from './bossUi.js';
@@ -54,7 +55,7 @@ function interp(a, b, t) {
 class LocalSession {
   constructor(level, bestOf = 3, lane = false, peak = false, five = false, bossOpts = null) {
     const seed = (Math.random() * 2 ** 31) >>> 0;
-    this.mode = 'ai'; this.mySlot = 0; this.myTeam = 0; this.level = level; this.bestOf = bestOf; this.lane = lane || five; this.five = !!five; this.bossMode = bossOpts ? bossOpts.mode : null; this.peak = !!((lane || five || this.bossMode) && peak);
+    this.mode = 'ai'; this.mySlot = 0; this.myTeam = 0; this.level = level; this.bestOf = bestOf; this.lane = lane || five; this.five = !!five; this.bossMode = bossOpts ? bossOpts.mode : null; this.bossMapId = bossOpts ? normBossMap(bossOpts.bossMapId) : 'sanctum'; this.peak = !!((lane || five || this.bossMode) && peak);
     if (this.bossMode) {
       const tier = bossTierOf(this.bossMode);
       const N = tier.players, wantBoss = !!bossOpts.wantBoss;
@@ -63,7 +64,7 @@ class LocalSession {
       const players = Array.from({ length: N }, (_, s) => s === this.mySlot
         ? { name: '你', teamId: s === 0 ? 0 : 1, heroId: s === 0 ? 'yuanhe' : 'liehe' }
         : { name: (this.peak ? '巅峰AI · ' : 'AI · ') + (s === 0 ? 'Boss' : s), teamId: s === 0 ? 0 : 1, isAI: true });
-      this.w = createWorld({ seed, mode: this.bossMode, players, offline: true, peakAI: this.peak });
+      this.w = createWorld({ seed, mode: this.bossMode, bossMapId: this.bossMapId, players, offline: true, peakAI: this.peak });
       const used = new Set([players[this.mySlot].heroId]);
       this.ais = [];
       for (let s = 0; s < N; s++) {
@@ -137,7 +138,7 @@ class LocalSession {
 
 class RemoteSession {
   constructor(net, start) {
-    this.net = net; this.mode = 'pvp'; this.mySlot = start.slot; this.myTeam = start.team; this.code = start.code; this.bo = start.bo || 3; this.lane = start.mode === '3v3' || start.mode === '5v5'; this.five = start.mode === '5v5';
+    this.net = net; this.mode = 'pvp'; this.mySlot = start.slot; this.myTeam = start.team; this.code = start.code; this.bo = start.bo || 3; this.lane = start.mode === '3v3' || start.mode === '5v5'; this.five = start.mode === '5v5'; this.bossMode = isBossMode(start.mode) ? start.mode : null; this.bossMapId = start.bossMapId || 'sanctum';
     this.snaps = []; this.pending = []; this.sendAcc = 0; this.own = null; this.lastSample = null; this.closed = false;
     net.on(S2C.SNAP, m => this.onSnap(m));
   }
@@ -184,7 +185,7 @@ class RemoteSession {
     return v;
   }
   takeEvents() { const e = this.pending; this.pending = []; return e; }
-  prep(passiveId, ready, spellId, heroId) { this.net.send({ type: C2S.PREP, heroId: heroId || DEFAULT_HERO, passiveId, spellId, ready }); }
+  prep(passiveId, ready, spellId, heroId, tacId) { this.net.send({ type: C2S.PREP, heroId: heroId || DEFAULT_HERO, passiveId, spellId, tacId, ready }); }
   shop(op, arg) { this.net.send(op === 'buy' ? { type: C2S.SHOP, op, id: arg } : { type: C2S.SHOP, op, idx: arg }); }
   recall() { app.ctl.acts.push({ slot: 'rc', ax: 0, ay: 0, seq: app.ctl.seq++ }); }
   pick(id) { this.net.send({ type: C2S.AUG_PICK, id }); }
@@ -245,7 +246,7 @@ function setMM(kind, code) {
   if (!kind) { el.innerHTML = ''; el.classList.remove('show'); return; }
   el.classList.add('show');
   el.innerHTML = kind === 'queue' ? '<i class="spin"></i>正在匹配对手… <button class="link" data-act="cancel">取消</button>'
-    : app.room && isBossMode(app.room.mode) ? `房间码 <b class="code">${esc(code)}</b> Boss 房 ${app.room.n}/${bossTierOf(app.room.mode).players} 人 <button class="btn sm" data-act="role-boss">我要当 Boss</button> ${app.room.host ? '<button class="btn primary sm" data-act="start3">开始（AI 补位）</button>' : '等待房主开始…'} <button class="link" data-act="cancel">取消</button>`
+    : app.room && isBossMode(app.room.mode) ? `房间码 <b class="code">${esc(code)}</b> Boss 房（${app.room.bossMapId === 'lab' ? '实验室' : '圣坛'}）${app.room.n}/${bossTierOf(app.room.mode).players} 人 <button class="btn sm" data-act="role-boss">我要当 Boss</button> ${app.room.host ? '<button class="btn primary sm" data-act="start3">开始（AI 补位）</button>' : '等待房主开始…'} <button class="link" data-act="cancel">取消</button>`
     : app.room && (app.room.mode === '3v3' || app.room.mode === '5v5') ? `房间码 <b class="code">${esc(code)}</b> ${app.room.n}/${app.room.mode === '5v5' ? 10 : 6} 人 ${app.room.host ? '<button class="btn primary sm" data-act="start3">开始（AI 补位）</button>' : '等待房主开始…'} <button class="link" data-act="cancel">取消</button>`
     : `房间码 <b class="code">${esc(code)}</b> 等待好友加入… <button class="link" data-act="cancel">取消</button>`;
 }
@@ -284,12 +285,13 @@ $('#rift-ai').addEventListener('click', e => {
 });
 $('#btn-5v5-ai').addEventListener('click', () => startSession(new LocalSession(app.level, 3, false, app.peak5, true)));
 $('#btn-5v5-create').addEventListener('click', () => { if (needNet()) { $('#mm').scrollIntoView({ block: 'nearest' }); net.send({ type: C2S.CREATE, mode: '5v5' }); } });
-app.bossMode = 'boss5'; app.bossSide = 'boss'; app.peakBoss = false;
+app.bossMode = 'boss5'; app.bossSide = 'boss'; app.peakBoss = false; app.bossMap = 'sanctum';
+$('#boss-map').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; app.bossMap = b.dataset.mp; for (const x of $('#boss-map').children) x.classList.toggle('on', x === b); });
 $('#boss-size').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; app.bossMode = b.dataset.bm; for (const x of $('#boss-size').children) x.classList.toggle('on', x === b); });
 $('#boss-side').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; app.bossSide = b.dataset.bs; for (const x of $('#boss-side').children) x.classList.toggle('on', x === b); });
 $('#boss-ai').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; app.peakBoss = b.dataset.pk === '1'; for (const x of $('#boss-ai').children) x.classList.toggle('on', x === b); });
-$('#btn-boss-ai').addEventListener('click', () => startSession(new LocalSession(app.level, 3, false, app.peakBoss, false, { mode: app.bossMode, wantBoss: app.bossSide === 'boss' })));
-$('#btn-boss-create').addEventListener('click', () => { if (needNet()) { $('#mm').scrollIntoView({ block: 'nearest' }); net.send({ type: C2S.CREATE, mode: app.bossMode, peakAI: app.peakBoss, wantBoss: app.bossSide === 'boss' }); } });
+$('#btn-boss-ai').addEventListener('click', () => startSession(new LocalSession(app.level, 3, false, app.peakBoss, false, { mode: app.bossMode, wantBoss: app.bossSide === 'boss', bossMapId: app.bossMap })));
+$('#btn-boss-create').addEventListener('click', () => { if (needNet()) { $('#mm').scrollIntoView({ block: 'nearest' }); net.send({ type: C2S.CREATE, mode: app.bossMode, bossMapId: app.bossMap, peakAI: app.peakBoss, wantBoss: app.bossSide === 'boss' }); } });
 $('#btn-score').addEventListener('click', () => toggleScore());
 addEventListener('keydown', e => { if (e.key === 'Tab' && app.session && app.session.five) { e.preventDefault(); if (!e.repeat) toggleScore(); } });
 $('#btn-3v3-create').addEventListener('click', () => { if (needNet()) { $('#mm').scrollIntoView({ block: 'nearest' }); net.send({ type: C2S.CREATE, mode: '3v3' }); } });
@@ -305,7 +307,7 @@ function startSession(s) {
   $('#debug').classList.add('collapsed');
   $('#dbg-cd').checked = false; $('#dbg-hit').checked = false; app.debug.hitbox = false;
   const bMode = s.bossMode || (s.w && isBossMode(s.w.mode) ? s.w.mode : null);
-  $('#hud-mode').textContent = bMode ? (`Boss 讨伐 ${bossTierOf(bMode).label} · ` + (s.mode === 'ai' ? (s.peak ? '巅峰人机' : '普通人机') : '在线 ' + (s.code || ''))) : s.five ? (s.mode === 'ai' ? '5v5 峡谷 · ' + (s.peak ? '巅峰人机' : '普通人机') : '5v5 在线 · ' + (s.code || '')) : s.lane ? (s.mode === 'ai' ? '3v3 双线 · ' + (s.peak ? '巅峰人机' : AI_LEVELS[s.level].name) : '3v3 在线 · ' + (s.code || '')) : s.mode === 'ai' ? '1v1 训练 · ' + AI_LEVELS[s.level].name : '1v1 在线 · ' + (s.code || '');
+  $('#hud-mode').textContent = bMode ? (`Boss 讨伐 ${bossTierOf(bMode).label} · ${s.bossMapId === 'lab' ? '实验室' : '圣坛'} · ` + (s.mode === 'ai' ? (s.peak ? '巅峰人机' : '普通人机') : '在线 ' + (s.code || ''))) : s.five ? (s.mode === 'ai' ? '5v5 峡谷 · ' + (s.peak ? '巅峰人机' : '普通人机') : '5v5 在线 · ' + (s.code || '')) : s.lane ? (s.mode === 'ai' ? '3v3 双线 · ' + (s.peak ? '巅峰人机' : AI_LEVELS[s.level].name) : '3v3 在线 · ' + (s.code || '')) : s.mode === 'ai' ? '1v1 训练 · ' + AI_LEVELS[s.level].name : '1v1 在线 · ' + (s.code || '');
   if (!s.lane && !bMode && (s.w || s.bo)) $('#hud-mode').textContent += ' · BO' + (s.w ? s.w.match.bo : s.bo);
   $('#lane-hud').classList.toggle('hidden', !s.lane); closeShop(); app.laneKey = '';
   $('#btn-score').classList.toggle('hidden', !s.five); closeScore();

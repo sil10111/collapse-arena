@@ -76,7 +76,7 @@ function newCode() {
 }
 
 class Room {
-  constructor(code, host, bo = 3, mode = '1v1', opts = {}) { this.mode = (mode === '3v3' || mode === '5v5' || isBossMode(mode)) ? mode : '1v1'; this.size = isBossMode(this.mode) ? bossTierOf(this.mode).players : (this.mode === '5v5' ? 10 : this.mode === '3v3' ? 6 : 2); this.peakAI = !!opts.peakAI; this.bossClient = isBossMode(this.mode) && opts.wantBoss ? host : null; this.ais = []; this.bo = normBestOf(bo); this.code = code; this.members = [host]; this.world = null; this.ended = false; this.endAt = 0; host.room = this; }
+  constructor(code, host, bo = 3, mode = '1v1', opts = {}) { this.mode = (mode === '3v3' || mode === '5v5' || isBossMode(mode)) ? mode : '1v1'; this.size = isBossMode(this.mode) ? bossTierOf(this.mode).players : (this.mode === '5v5' ? 10 : this.mode === '3v3' ? 6 : 2); this.peakAI = !!opts.peakAI; this.bossMapId = isBossMode(this.mode) ? normBossMap(opts.bossMapId) : null; this.bossClient = isBossMode(this.mode) && opts.wantBoss ? host : null; this.ais = []; this.bo = normBestOf(bo); this.code = code; this.members = [host]; this.world = null; this.ended = false; this.endAt = 0; host.room = this; }
   start() {
     const seed = (Math.random() * 2 ** 31) >>> 0;
     if (isBossMode(this.mode)) return this.startBoss(seed);
@@ -103,7 +103,7 @@ class Room {
       const c = humans.get(s);
       return c ? { name: c.name || ('玩家' + (s + 1)), teamId: s === 0 ? 0 : 1 } : { name: (this.peakAI ? '巅峰AI · ' : 'AI · ') + (s + 1), teamId: s === 0 ? 0 : 1, isAI: true };
     });
-    this.world = createWorld({ seed, mode: this.mode, players, offline: false, peakAI: this.peakAI });
+    this.world = createWorld({ seed, mode: this.mode, bossMapId: this.bossMapId, players, offline: false, peakAI: this.peakAI });
     this.ais = [];
     const used = new Set();
     for (let s = 0; s < N; s++) {
@@ -112,7 +112,7 @@ class Room {
         this.ais.push(createAI(this.peakAI ? 'hard' : 'normal', s, seed + 31 * s, { heroId: hid, peak: this.peakAI }));
       }
     }
-    for (const c of this.members) send(c.ws, { type: S2C.START, slot: c.slot, team: this.world.players[c.slot].teamId, code: this.code, mode: this.mode, peakAI: this.peakAI, seed, names: players.map(p => p.name) });
+    for (const c of this.members) send(c.ws, { type: S2C.START, slot: c.slot, team: this.world.players[c.slot].teamId, code: this.code, mode: this.mode, bossMapId: this.bossMapId, peakAI: this.peakAI, seed, names: players.map(p => p.name) });
     this.lastSnap = -1;
   }
   /** 3v3 / 5v5：真人按 0,n,1,n+1… 交替入队，空位由 AI 补齐（5v5 按分路职责选英雄） */
@@ -129,7 +129,7 @@ class Room {
     for (const c of this.members) send(c.ws, { type: S2C.START, slot: c.slot, team: this.world.players[c.slot].teamId, code: this.code, mode: this.mode, seed, names: players.map(p => p.name) });
     this.lastSnap = -1;
   }
-  lobbyInfo() { for (const c of this.members) send(c.ws, { type: S2C.ROOM, code: this.code, mode: this.mode, bo: this.bo, n: this.members.length, max: this.size, host: c === this.members[0], peakAI: this.peakAI, isBoss: c === this.bossClient, hasBoss: !!this.bossClient }); }
+  lobbyInfo() { for (const c of this.members) send(c.ws, { type: S2C.ROOM, code: this.code, mode: this.mode, bossMapId: this.bossMapId, bo: this.bo, n: this.members.length, max: this.size, host: c === this.members[0], peakAI: this.peakAI, isBoss: c === this.bossClient, hasBoss: !!this.bossClient }); }
   step() {
     const w = this.world;
     if (!w) return;
@@ -197,7 +197,7 @@ function handle(client, msg) {
       if (rooms.size >= MAX_ROOMS) return sendErr(ws, ERRORS.SERVER_FULL);
       const code = newCode();
       if (!code) return sendErr(ws, ERRORS.SERVER_FULL);
-      const room = new Room(code, client, normBestOf(msg.bo), msg.mode, { peakAI: !!msg.peakAI, wantBoss: !!msg.wantBoss });
+      const room = new Room(code, client, normBestOf(msg.bo), msg.mode, { peakAI: !!msg.peakAI, wantBoss: !!msg.wantBoss, bossMapId: msg.bossMapId });
       rooms.set(code, room);
       room.lobbyInfo();
       break;

@@ -19,19 +19,19 @@ export const YUANHE = {
   },
   skills: [
     {
-      slot: 's1', name: '四向扫射', short: '扫射', kind: 'crossLaser',
+      slot: 's1', name: '四向扫射', short: '扫射', kind: 'crossLaser', aim: 'dir',
       cd: 7.5, windup: 0.15, recovery: 0.15, castMoveMult: 0.45,
       warn: 0.55, dur: 2.0, length: 560, width: 32, rotRad: Math.PI / 2, tick: 0.25, tickDmg: 48,
       desc: '0.55 秒预警后展开 4 道十字深渊激光束同步旋转 90°，持续扫射造成高额法伤。',
     },
     {
-      slot: 's2', name: '星环弹幕', short: '星环', kind: 'ringBarrage',
+      slot: 's2', name: '星环弹幕', short: '星环', kind: 'ringBarrage', aim: 'self',
       cd: 8.5, windup: 0.18, recovery: 0.16, castMoveMult: 0.4,
       count: 12, range: 540, speed: 680, width: 16, dmg: 76, knockR: 210, knockDist: 170, slowPct: 0.35, slowDur: 1.6,
       desc: '向外发射 12 枚环形扩散熔核球（76 法伤），同时震退并减速近身清除者。',
     },
     {
-      slot: 's3', name: '坍缩天灾', short: '天灾', kind: 'collapseStorm',
+      slot: 's3', name: '坍缩天灾', short: '天灾', kind: 'collapseStorm', aim: 'self',
       cd: 14, windup: 0.2, recovery: 0.2, castMoveMult: 0.5,
       waves: 3, waveGap: 0.65, warn: 0.65, radius: 135, dmg: 145,
       desc: '在所有存活敌方清除者脚下点名生成 3 段连锁红金落雷预警圈，每段引爆造成 145 法伤。',
@@ -56,19 +56,19 @@ export const HAIHUANG = {
   },
   skills: [
     {
-      slot: 's1', name: '唤骸卫', short: '骸卫', kind: 'summonGuard',
+      slot: 's1', name: '唤骸卫', short: '骸卫', kind: 'summonGuard', aim: 'self',
       cd: 9.5, windup: 0.2, recovery: 0.15, castMoveMult: 0.6,
       count: 2, maxGuards: 6, guardHp: 380, guardDmg: 38, guardSpeed: 280, guardDur: 16,
       desc: '召唤 2 只几何骸骨守卫自动追击清除者并吸收火力（血量随人数缩放，可被击杀）。',
     },
     {
-      slot: 's2', name: '死域骨牢', short: '骨牢', kind: 'boneCage',
+      slot: 's2', name: '死域骨牢', short: '骨牢', kind: 'boneCage', aim: 'dir',
       cd: 9.0, windup: 0.18, recovery: 0.15, castMoveMult: 0.5,
       range: 560, warn: 0.5, dur: 3.6, radius: 195, tick: 0.45, tickDmg: 42, slowPct: 0.55,
       desc: '目标区域 0.5 秒预警后升起环形骨刺牢笼，持续 3.6 秒造成法伤与 55% 减速分割阵型。',
     },
     {
-      slot: 's3', name: '万骸汲魂', short: '汲魂', kind: 'soulDrain',
+      slot: 's3', name: '万骸汲魂', short: '汲魂', kind: 'soulDrain', aim: 'self',
       cd: 15, windup: 0.22, recovery: 0.2, castMoveMult: 0.45,
       warn: 0.55, radius: 340, dmg: 160, shieldPerTarget: 160, shieldDur: 4.5, healPerTarget: 85,
       desc: '展开巨型汲魂法阵，汲取范围内所有清除者与骸骨守卫转化为高额护盾并范围引爆（160 法伤）。',
@@ -93,19 +93,19 @@ export const ZAIE = {
   },
   skills: [
     {
-      slot: 's1', name: '狂飙践踏', short: '践踏', kind: 'rampageCharge',
+      slot: 's1', name: '狂飙践踏', short: '践踏', kind: 'rampageCharge', aim: 'dir',
       cd: 7.5, windup: 0.18, recovery: 0.18, castMoveMult: 0.2,
       dist: 620, speed: 1220, width: 58, dmg: 120, knockDist: 200, slamRadius: 230, slamDmg: 115, slamStun: 0.9,
       desc: '长距离霸体高速冲锋（620）撞飞沿途清除者（120 物伤），撞墙触发大范围震地余波。',
     },
     {
-      slot: 's2', name: '怒意咆哮', short: '咆哮', kind: 'wrathRoar',
+      slot: 's2', name: '怒意咆哮', short: '咆哮', kind: 'wrathRoar', aim: 'self',
       cd: 9.0, windup: 0.15, recovery: 0.15, castMoveMult: 0.5,
       radius: 260, dmg: 92, knockDist: 190, slowPct: 0.4, slowDur: 2.0, shield: 220, shieldDur: 3.5,
       desc: '清除自身减速与弱控，获 220 护盾并环形震飞减速周围清除者（92 法伤）。',
     },
     {
-      slot: 's3', name: '末日跃击', short: '末日', kind: 'doomLeap',
+      slot: 's3', name: '末日跃击', short: '末日', kind: 'doomLeap', aim: 'dir',
       cd: 14.5, windup: 0.18, recovery: 0.22, castMoveMult: 0,
       range: 640, warn: 0.65, radius: 245, dmg: 195, stunDur: 1.1, scorchDur: 4.0, scorchTick: 0.5, scorchDmg: 36,
       desc: '跃起锁定超大预警圈，砸落造成 195 范围伤害与 1.1 秒群体眩晕，留下 4 秒灼烧裂地。',
@@ -132,19 +132,19 @@ export const LIEHE = {
   },
   skills: [
     {
-      slot: 's1', name: '弱点标记', short: '标记', kind: 'weakMark',
+      slot: 's1', name: '弱点标记', short: '标记', kind: 'weakMark', aim: 'dir',
       cd: 7.5, windup: 0.14, recovery: 0.14, castMoveMult: 0.6,
       range: 700, speed: 1380, width: 18, dmg: 78, markDur: 5.0, shredPct: 0.25, trueBonus: 0.12,
       desc: '给 Boss 挂上 5 秒弱点印记：全队清除者攻击时削减 Boss 25% 双抗并附加 12% 额外真伤。',
     },
     {
-      slot: 's2', name: '战术翻滚', short: '翻滚', kind: 'tacRoll',
+      slot: 's2', name: '战术翻滚', short: '翻滚', kind: 'tacRoll', aim: 'dir',
       cd: 6.5, windup: 0.05, recovery: 0.08, castMoveMult: 0,
       dist: 330, speed: 1350, empowerMult: 1.8, empowerDur: 4.5,
       desc: '高速战术翻滚拉开距离，立即强化下一发穿甲弹（+80% 伤害）。',
     },
     {
-      slot: 's3', name: '轨道穿心', short: '穿心', kind: 'orbitalPierce',
+      slot: 's3', name: '轨道穿心', short: '穿心', kind: 'orbitalPierce', aim: 'dir',
       cd: 13.5, windup: 0.42, recovery: 0.2, castMoveMult: 0.1,
       length: 920, width: 34, dmg: 185, execBonusMax: 190, ignoreArmor: 0.5,
       desc: '短暂蓄能射出贯穿全场的翠绿穿甲光束（无视 50% 双抗），Boss 血越低斩杀伤害越高。',
@@ -169,19 +169,19 @@ export const SHENGLV = {
   },
   skills: [
     {
-      slot: 's1', name: '救赎脉冲', short: '救赎', kind: 'redeemPulse',
+      slot: 's1', name: '救赎脉冲', short: '救赎', kind: 'redeemPulse', aim: 'self',
       cd: 7.0, windup: 0.15, recovery: 0.15, castMoveMult: 0.6,
       radius: 340, heal: 145, dmg: 65,
       desc: '扩散圣光脉冲，为范围内友方清除者回复 145 生命并净化减速与控制。',
     },
     {
-      slot: 's2', name: '庇护穹顶', short: '穹顶', kind: 'aegisDome',
+      slot: 's2', name: '庇护穹顶', short: '穹顶', kind: 'aegisDome', aim: 'dir',
       cd: 11.0, windup: 0.16, recovery: 0.14, castMoveMult: 0.55,
       range: 420, radius: 230, dur: 3.5, dmgReduce: 0.40, tick: 0.7, tickShield: 65,
       desc: '展开持续 3.5 秒金色团队减伤结界，圈内所有清除者获得 40% 减伤与持续护盾。',
     },
     {
-      slot: 's3', name: '圣光复苏', short: '复苏', kind: 'holyRevive',
+      slot: 's3', name: '圣光复苏', short: '复苏', kind: 'holyRevive', aim: 'self',
       cd: 16.0, windup: 0.22, recovery: 0.2, castMoveMult: 0.5,
       radius: 760, heal: 220, shield: 160, shieldDur: 4.0, hastePct: 0.25, hasteDur: 3.5, reviveCut: 3.5,
       desc: '大范围群疗（220）+ 移速加成 + 160 护盾，并立即缩短阵亡队友复活倒计时 3.5 秒！',
@@ -206,19 +206,19 @@ export const TIEBI = {
   },
   skills: [
     {
-      slot: 's1', name: '强迫嘲讽', short: '嘲讽', kind: 'emTaunt',
+      slot: 's1', name: '强迫嘲讽', short: '嘲讽', kind: 'emTaunt', aim: 'dir',
       cd: 8.0, windup: 0.15, recovery: 0.15, castMoveMult: 0.5,
       range: 340, arc: 1.6, dmg: 85, tauntDur: 3.0, weakOtherPct: 0.30, shield: 240, shieldDur: 3.5,
       desc: '扇形电磁嘲讽波（85 法伤）：削弱 Boss 3 秒对其他队友 30% 伤害、吸引 AI 仇恨并自获 240 护盾。',
     },
     {
-      slot: 's2', name: '力场拦截盾', short: '拦截', kind: 'interceptWall',
+      slot: 's2', name: '力场拦截盾', short: '拦截', kind: 'interceptWall', aim: 'dir',
       cd: 9.5, windup: 0.1, recovery: 0.1, castMoveMult: 0.65,
       dur: 2.5, dist: 64, halfWidth: 115,
       desc: '朝目标方向举起宽幅能量巨盾（2.5 秒），直接拦截并消散撞上盾面的 Boss 弹道！',
     },
     {
-      slot: 's3', name: '不屈壁垒', short: '壁垒', kind: 'ironBastion',
+      slot: 's3', name: '不屈壁垒', short: '壁垒', kind: 'ironBastion', aim: 'self',
       cd: 15.0, windup: 0.15, recovery: 0.15, castMoveMult: 0.6,
       dur: 3.0, shield: 420, reflectRatio: 0.50, baseBurst: 110, burstRadius: 290,
       desc: '获 420 超高护盾与 3 秒霸体免控，结束时将期间承伤的 50% 转化为破甲反震波轰向 Boss。',

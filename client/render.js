@@ -10,7 +10,7 @@ import { drawRiftGround, drawRiftBrush, drawRiftStructFx, drawRiftNeutrals, draw
 import { HERO3, drawZones3, drawTele3, drawAim3, drawHero3, drawProj3, drawFx3, drawAura3 } from './fx3.js';
 import { HERO4, drawZones4, drawTele4, drawAim4, drawHero4, drawProj4, drawFx4, drawAura4 } from './fx4.js';
 import { HERO5, drawZones5, drawTele5, drawAim5, drawHero5, drawProj5, drawFx5, drawAura5 } from './fx5.js';
-import { updateClientFog, drawBossArena, drawZonesBoss, drawBossUnitBody, drawBossExtras, drawBossVisionFog, drawBossMinimap } from './fxBoss.js';
+import { updateClientFog, drawBossArena, drawZonesBoss, drawBossUnitBody, drawBossExtras, drawBossVisionFog, drawBossMinimap, drawBossGuidance, drawAimBoss, drawTeleBoss } from './fxBoss.js';
 
 const MCODE = { 5: 'red', 6: 'wolf', 7: 'chick', 9: 'blue', 10: 'alpha', 11: 'raptorKing', 12: 'crab' };
 const MNAME = { red: '烈焰巨像', blue: '秘法魔像', alpha: '影狼首领', raptorKing: '赤喙鸟王', crab: '河道灵蟹' };
@@ -96,7 +96,7 @@ export class Renderer {
     drawZones5(this, state, me, t);
     if (bossM) drawZonesBoss(this, state, me, t / 1000);
     for (const u of state.u) if (!u.dead) { this.drawTelegraph(u, me, t); this.drawAura(u, me, t); }
-    if (aim && myU && !myU.dead) this.drawAimPreview(myU, aim);
+    if (!bossM && aim && myU && !myU.dead) this.drawAimPreview(myU, aim, state);
     for (const u of state.u) if (!u.dead && u.lt) this.drawLatch(u, state, me, t);
     for (const p of state.pr) this.drawProjectile(p, me, state, t);
     drawDarts(this, state, me, t);
@@ -121,7 +121,7 @@ export class Renderer {
     drawFx5(this, t);
     for (const u of sorted) if (!u.dead) { this.drawOverhead(u, me, t, state); if (u.rc) this.drawRecall(u, t); }
     this.drawNums(t);
-    if (bossM) { drawBossVisionFog(this, state, me); drawBossMinimap(this, state, me, t / 1000); }
+    if (bossM) { drawBossVisionFog(this, state, me); if (aim && myU && !myU.dead && !myU.rh) this.drawAimPreview(myU, aim, state); drawBossGuidance(this, state, me, t / 1000); drawBossMinimap(this, state, me, t / 1000); }
     else if (rift) drawRiftMinimap(this, state, me, t); else if (lane) this.drawMinimap(state, me, t);
     if (debug) this.drawDebug(state);
     if (myU) { const s = this.ws(myU.x, myU.y); this.heroScreen = s; }
@@ -456,6 +456,7 @@ export class Renderer {
     if (drawTele3(this, u, me, t)) return;
     if (drawTele4(this, u, me, t)) return;
     if (drawTele5(this, u, me, t)) return;
+    if (drawTeleBoss(this, u, me, t)) return;
     const ctx = this.ctx, s = this.cam.s, p = this.ws(u.x, u.y), col = this.col(u, me);
     const hero = HEROES[u.h];
     const ang = Math.atan2(c.ay, c.ax);
@@ -574,16 +575,18 @@ export class Renderer {
   }
 
   /** 本地拖动瞄准预览 */
-  drawAimPreview(u, aim) {
+  drawAimPreview(u, aim, state) {
     const hero = HEROES[u.h], s = this.cam.s, p = this.ws(u.x, u.y);
     const ang = Math.atan2(aim.dy, aim.dx);
     if (drawAim2(this, u, aim)) return;
     if (drawAim3(this, u, aim)) return;
     if (drawAim4(this, u, aim)) return;
     if (drawAim5(this, u, aim)) return;
+    if (drawAimBoss(this, u, aim)) return;
     if (aim.slot === 'sp') {
       if (u.sp !== 'flash') return;
-      const map = MAPS.shatterRing, R = 250, ok = (x, y) => Math.hypot(x, y) <= map.radius - u.r - 0.5 && map.pillars.every(q => Math.hypot(x - q.x, y - q.y) >= q.r + u.r + 0.5);
+      const map = (state && state.bm) ? (state.bm.mp === 'lab' ? MAPS.bossLab : MAPS.bossArena) : MAPS.shatterRing, R = 250 * (u.rs || 1);
+      const ok = (x, y) => (map.rect ? (Math.abs(x) <= map.rect.hw - u.r && Math.abs(y) <= map.rect.hh - u.r) : Math.hypot(x, y) <= map.radius - u.r - 0.5) && map.pillars.every(q => Math.hypot(x - q.x, y - q.y) >= q.r + u.r + 0.5);
       let d = R; while (d >= 40 && !ok(u.x + aim.dx * d, u.y + aim.dy * d)) d -= 6;
       const ctx = this.ctx, col = aim.cancel ? '#94a3b8' : '#fbbf24';
       ctx.save(); ctx.setLineDash([8, 6]); ctx.strokeStyle = hexA(col, 0.4); ctx.lineWidth = 2;

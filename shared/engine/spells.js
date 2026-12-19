@@ -2,7 +2,7 @@
 import { emit, norm, enemiesOf, augVal } from './core.js';
 import { SPELLS } from '../config/spells.js';
 import { applyStatus, cleanse, hasStatus, recompute } from './statusSystem.js';
-import { resolveStatic, inBounds } from './physics.js';
+import { resolveStatic, inBounds, hitsRectWall } from './physics.js';
 
 export const spellOf = u => SPELLS[u.spellId] || SPELLS.flash;
 const r2 = v => Math.round(v * 100) / 100;
@@ -41,6 +41,7 @@ export function castSpell(w, u, ax, ay) {
 function safeAt(map, x, y, r) {
   if (!inBounds(map, x, y, r)) return false;
   for (const p of map.pillars) if (Math.hypot(x - p.x, y - p.y) < p.r + r + 0.5) return false;
+  if (hitsRectWall(map, x, y, r + 0.5)) return false;
   return true;
 }
 

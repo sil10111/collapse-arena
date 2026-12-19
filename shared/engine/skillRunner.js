@@ -1,3 +1,4 @@
+import { hitsRectWall } from './physics.js';
 // 技能执行器：输入消费、施法前摇/打断回滚、命中管线、弹道、被动与强化钩子
 import { DT, emit, norm, angleDiff, segPointDist, enemiesOf, getUnit, hasAug, augVal, clamp } from './core.js';
 import { applyStatus, recompute, addShield, absorbShield, shieldTotal, removeStatusKey } from './statusSystem.js';
@@ -509,7 +510,7 @@ export function updateProjectiles(w) {
   const keep = [];
   for (const p of w.projectiles) {
     // 图外安全庇护所：Boss 阵营弹道进入安全区立即消散
-    if (w.map.sanctuary && p.team === 0 && inSanctuary(p.x, p.y)) { emit(w, { e: 'projEnd', id: p.id, x: Math.round(p.x), y: Math.round(p.y), b: 1 }); continue; }
+    if (w.map.sanctuary && p.team === 0 && inSanctuary(p.x, p.y, w.map.sanctuary)) { emit(w, { e: 'projEnd', id: p.id, x: Math.round(p.x), y: Math.round(p.y), b: 1 }); continue; }
     // 铁壁力场拦截盾：拦截所有敌方弹道
     if (checkInterceptWall(w, p, p.x, p.y)) { emit(w, { e: 'projEnd', id: p.id, x: Math.round(p.x), y: Math.round(p.y), b: 1 }); continue; }
     if (PROJ_BOSS.has(p.kind)) {
@@ -519,6 +520,7 @@ export function updateProjectiles(w) {
       p.x += p.dirX * step; p.y += p.dirY * step; p.travel += step;
       let dead = p.travel >= p.range - 1e-6 || checkInterceptWall(w, p, x0, y0);
       if (!dead) { for (const pl of w.map.pillars) if (Math.hypot(p.x - pl.x, p.y - pl.y) <= pl.r) { if (pl.wallId !== undefined && owner) { const wu = w.units.find(x => x.kind === 'wall' && x.wallId === pl.wallId && !x.dead); if (wu) dealDamage(w, owner, wu, p.dmg || 60, 'phys', { kind: 'proj' }); } dead = true; break; } }
+      if (!dead && w.map.rectWalls) { const rw = hitsRectWall(w.map, p.x, p.y, 4); if (rw) { if (rw.wallId !== undefined && owner) { const wu = w.units.find(x => x.kind === 'wall' && x.wallId === rw.wallId && !x.dead); if (wu) dealDamage(w, owner, wu, p.dmg || 60, 'phys', { kind: 'proj' }); } dead = true; } }
       if (!dead && owner && stepProjBoss(w, p, owner)) dead = true;
       if (dead) emit(w, { e: 'projEnd', id: p.id, x: Math.round(p.x), y: Math.round(p.y), b: 1 });
       else keep.push(p);
@@ -535,6 +537,8 @@ export function updateProjectiles(w) {
     let len = Math.min(step, p.range - p.travel);
     const x0 = p.x, y0 = p.y;
     let dead = false;
+    // 矩形长墙/铁门/可破坏门阻挡
+    if (w.map.rectWalls && w.map.rectWalls.length) { const rw = hitsRectWall(w.map, x0 + p.dirX * len, y0 + p.dirY * len, 4); if (rw) { if (rw.wallId !== undefined && owner) { const wu = w.units.find(x => x.kind === 'wall' && x.wallId === rw.wallId && !x.dead); if (wu) dealDamage(w, owner, wu, p.dmg || 60, 'phys', { kind: 'proj' }); } dead = true; } }
     // 石柱阻挡（弹道中心线进入石柱即消散）
     for (const pl of w.map.pillars) {
       if (segPointDist(pl.x, pl.y, x0, y0, x0 + p.dirX * len, y0 + p.dirY * len) <= pl.r) {

@@ -858,6 +858,10 @@ function bossThink(ai, w, me, enNear, out) {
   if (!b) return out;
   const act = (slot, x = 1, y = 0) => out.acts.push({ slot, ax: x, ay: y, seq: ++ai.seq });
   const setMove = (x, y) => { const n = norm(x, y); out.mx = n.x; out.my = n.y; };
+  const moveTo = (tx, ty, mover = me) => {
+    const pt = (w.map && w.map.rectWalls && w.map.rectWalls.length) ? navPoint(w, ai, mover, { x: tx, y: ty }) : { x: tx, y: ty };
+    setMove(pt.x - mover.x, pt.y - mover.y);
+  };
   const finish = () => { ai.input = { mx: out.mx, my: out.my, ax: out.ax, ay: out.ay, acts: [] }; return out; };
 
   if (me.isBossHero && b.reconActive) {
@@ -866,7 +870,7 @@ function bossThink(ai, w, me, enNear, out) {
     const du = cur && cur.uid ? w.units.find(u => u.id === cur.uid && !u.dead) : null;
     if (du) {
       const target = w.units.find(u => u.teamId === 1 && !u.npc && !u.dead && !u.inSafe);
-      if (target) setMove(target.x - du.x, target.y - du.y);
+      if (target) moveTo(target.x, target.y, du);
       else setMove(Math.cos(w.time * 0.7 + ai.slot), Math.sin(w.time * 0.7 + ai.slot));
     }
     return finish();
@@ -879,13 +883,13 @@ function bossThink(ai, w, me, enNear, out) {
     if (!target) target = w.units.filter(u => u.teamId === 1 && !u.npc && !u.dead && !u.inSafe && !u.hid).sort((a, c) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(c.x - me.x, c.y - me.y))[0] || null;
     if (!target && ai.peak) {
       const sh = b.shrines.find(s => s.active);
-      if (sh) { setMove(sh.x - me.x, sh.y - me.y); return finish(); }
+      if (sh) { moveTo(sh.x, sh.y); return finish(); }
     }
-    if (!target) { setMove(-me.x, -me.y); return finish(); }
+    if (!target) { moveTo(0, 0); return finish(); }
     const d = Math.hypot(target.x - me.x, target.y - me.y);
     const dir = norm(target.x - me.x, target.y - me.y);
     out.ax = dir.x; out.ay = dir.y;
-    if (d > 220) setMove(dir.x, dir.y);
+    if (d > 220) moveTo(target.x, target.y);
     else setMove(dir.x * 0.25 - dir.y * ai.strafe * 0.5, dir.y * 0.25 + dir.x * ai.strafe * 0.5);
     if ((me.cds.tac || 0) <= 0 && (me.hp / me.maxHp < 0.78 || d < 320)) act('tac', dir.x, dir.y);
     const canS = s => { const ch = me.bossCharges && me.bossCharges[s]; return ch ? (ch.cur > 0 && me.cds[s] <= 0) : me.cds[s] <= 0; };
@@ -893,6 +897,10 @@ function bossThink(ai, w, me, enNear, out) {
     else if (canS('s2') && d < 520) act('s2', dir.x * Math.min(d, 420), dir.y * Math.min(d, 420));
     else if (canS('s1') && d < 620) act('s1', dir.x * Math.min(d, 480), dir.y * Math.min(d, 480));
     else if (me.cds.basic <= 0 && d < 560) act('basic', dir.x, dir.y);
+    else if (b.isLab && me.cds.basic <= 0) {
+      const nw = w.units.find(u => u.kind === 'wall' && !u.dead && Math.hypot(u.x - me.x, u.y - me.y) < 230);
+      if (nw) { const wd = norm(nw.x - me.x, nw.y - me.y); act('basic', wd.x, wd.y); }
+    }
     return finish();
   }
 
@@ -908,25 +916,25 @@ function bossThink(ai, w, me, enNear, out) {
     }
   }
   if (me.hp / me.maxHp < 0.28 && !me.inSafe) {
-    setMove(-1640 - me.x, 1640 - me.y);
+    const sc = b.sanctuary || { x: -1640, y: 1640 }; moveTo(sc.x, sc.y);
     if ((me.cds.tac || 0) <= 0 && me.tacId === 'field_medic') act('tac', 1, 0);
     return finish();
   }
   if (me.inSafe && me.hp / me.maxHp < 0.85) { out.mx = 0; out.my = 0; return finish(); }
 
   const nearPu = b.powerups.find(pu => Math.hypot(pu.x - me.x, pu.y - me.y) < 420);
-  if (nearPu) { setMove(nearPu.x - me.x, nearPu.y - me.y); return finish(); }
+  if (nearPu) { moveTo(nearPu.x, nearPu.y); return finish(); }
 
   if (b.core.unlocked && w.time >= b.core.shieldUntil && w.time >= b.core.relockUntil && ai.slot % 2 === 1) {
     const py = b.pylons.find(p => w.time >= p.cdUntil && w.time >= b.pylonGlobalLockUntil);
-    if (py) { setMove(py.x - me.x, py.y - me.y); return finish(); }
+    if (py) { moveTo(py.x, py.y); return finish(); }
   }
 
   if (b.ciphersDone < 6 && (ai.slot === 1 || (b.tier.slayers >= 4 && ai.slot === 3))) {
     const ci = b.ciphers.filter(c => !c.done && !c.locked).sort((a, c) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(c.x - me.x, c.y - me.y))[0];
     if (ci) {
       const dc = Math.hypot(ci.x - me.x, ci.y - me.y);
-      if (dc > 90) setMove(ci.x - me.x, ci.y - me.y);
+      if (dc > 90) moveTo(ci.x, ci.y);
       else { out.mx = 0; out.my = 0; }
       const nearFoe = w.units.find(u => u.teamId === 0 && !u.dead && !u.reconHidden && Math.hypot(u.x - me.x, u.y - me.y) < 520);
       if (nearFoe) {
@@ -943,14 +951,14 @@ function bossThink(ai, w, me, enNear, out) {
   const target = bossU || w.units.find(u => u.teamId === 0 && !u.dead && !u.reconHidden) || null;
   if (!target) {
     const ci = b.ciphers.find(c => !c.done && !c.locked);
-    if (ci) setMove(ci.x - me.x, ci.y - me.y);
+    if (ci) moveTo(ci.x, ci.y);
     return finish();
   }
   const d = Math.hypot(target.x - me.x, target.y - me.y);
   const dir = norm(target.x - me.x, target.y - me.y);
   out.ax = dir.x; out.ay = dir.y;
   const prefDist = (me.heroId === 'liehe' || me.heroId === 'shenglv' || me.heroId === 'shengshe' || me.heroId === 'xinglv') ? 430 : 180;
-  if (d > prefDist + 60) setMove(dir.x, dir.y);
+  if (d > prefDist + 60) moveTo(target.x, target.y);
   else if (d < prefDist - 80) setMove(-dir.x, -dir.y);
   else setMove(-dir.y * ai.strafe * 0.6, dir.x * ai.strafe * 0.6);
 

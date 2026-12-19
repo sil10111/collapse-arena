@@ -1,59 +1,60 @@
 // Boss 模式地图交互引擎：稳定核心、80s 侦察期 5 台可切机器人、身份迷雾、9 台破译台(上限6)、4 座轨道炮台、4 座四角护盾锚点、4 弹射踏板、2 星能风道、传送门、圣坛、晶柱、可破坏墙/深渊封印墙、图外安全庇护所
 import { BOSS_MODE, BOSS_EXT } from '../config/bossMode.js';
+import { BOSS_LAB, normBossMap } from '../config/bossLab.js';
+import { invalidatePillarGrid, resolveStatic } from './physics.js';
+import { invalidateNavGrid } from './nav.js';
 import { brushAt } from '../config/maps.js';
 import { DT, emit, norm, clamp } from './core.js';
 import { applyStatus, recompute, addShield, cleanse } from './statusSystem.js';
 
-/** 点是否在图外清除者安全庇护所内（主圆 2100 外的西南庇护舱） */
-export function inSanctuary(x, y) {
-  const s = BOSS_MODE.sanctuary;
+/** 点是否在图外清除者安全庇护所内（支持圣坛西南庇护舱与实验室西壁外净化安全舱） */
+export function inSanctuary(x, y, s = BOSS_MODE.sanctuary) {
   return Math.hypot(x - s.x, y - s.y) <= s.r;
 }
 
 /** 点是否在图外庇护所或连接门廊内（仅允许清除者自由出入，Boss 绝对禁入） */
-export function inSanctuaryOrGate(x, y) {
-  const s = BOSS_MODE.sanctuary;
+export function inSanctuaryOrGate(x, y, s = BOSS_MODE.sanctuary) {
   if (Math.hypot(x - s.x, y - s.y) <= s.r) return true;
-  // 门廊方向从 (0,0) 指向西南 (-1640, 1640)，单位向量 (-0.7071, 0.7071)
+  if (s.gateSide === 'west') {
+    return x <= s.gateX + 90 && x >= s.x - 40 && Math.abs(y - s.gateY) <= s.gateHalfW;
+  }
   const ux = -Math.SQRT1_2, uy = Math.SQRT1_2;
   const proj = x * ux + y * uy;
   const perp = Math.abs(-x * uy + y * ux);
   return proj >= 1880 && proj <= 2400 && perp <= s.gateHalfW;
 }
 
-/** 点是否在任意星能风道内（双方均获 +35% 移速与 +25% CDR） */
-export function inWindTunnel(x, y) {
-  for (const wt of BOSS_MODE.windTunnels) {
+/** 点是否在任意星能风道 / 磁浮廊道内（双方均获 +35% 移速与 +25% CDR） */
+export function inWindTunnel(x, y, tunnels = BOSS_MODE.windTunnels) {
+  for (const wt of tunnels) {
     if (x >= wt.x0 && x <= wt.x1 && Math.abs(y - wt.y) <= wt.hh) return true;
   }
   return false;
 }
 
-
 const FOG_N = 32;
-const FOG_SPAN = 4600; // [-2300, 2300]
-function initCleanerFog() {
+function initCleanerFog(sanctuary, span = 4600) {
   const g = new Uint8Array(FOG_N * FOG_N);
-  revealFogAt(g, BOSS_MODE.sanctuary.x, BOSS_MODE.sanctuary.y, 440);
-  revealFogAt(g, 0, 0, 260);
+  revealFogAt(g, sanctuary.x, sanctuary.y, 500, span);
+  revealFogAt(g, 0, 0, 320, span);
   return g;
 }
-export function revealFogAt(g, wx, wy, rad) {
-  const cell = FOG_SPAN / FOG_N;
-  const cx = Math.floor((wx + FOG_SPAN / 2) / cell), cy = Math.floor((wy + FOG_SPAN / 2) / cell);
+export function revealFogAt(g, wx, wy, rad, span = 4600) {
+  const cell = span / FOG_N;
+  const cx = Math.floor((wx + span / 2) / cell), cy = Math.floor((wy + span / 2) / cell);
   const rc = Math.ceil(rad / cell);
   for (let y = Math.max(0, cy - rc); y <= Math.min(FOG_N - 1, cy + rc); y++) {
     for (let x = Math.max(0, cx - rc); x <= Math.min(FOG_N - 1, cx + rc); x++) {
-      const px = (x + 0.5) * cell - FOG_SPAN / 2, py = (y + 0.5) * cell - FOG_SPAN / 2;
+      const px = (x + 0.5) * cell - span / 2, py = (y + 0.5) * cell - span / 2;
       if (Math.hypot(px - wx, py - wy) <= rad) g[y * FOG_N + x] = 1;
     }
   }
 }
-export function isFogExplored(g, wx, wy) {
+export function isFogExplored(g, wx, wy, span = 4600) {
   if (!g) return true;
-  const cell = FOG_SPAN / FOG_N;
-  const x = clamp(Math.floor((wx + FOG_SPAN / 2) / cell), 0, FOG_N - 1);
-  const y = clamp(Math.floor((wy + FOG_SPAN / 2) / cell), 0, FOG_N - 1);
+  const cell = span / FOG_N;
+  const x = clamp(Math.floor((wx + span / 2) / cell), 0, FOG_N - 1);
+  const y = clamp(Math.floor((wy + span / 2) / cell), 0, FOG_N - 1);
   return !!g[y * FOG_N + x];
 }
 
@@ -62,42 +63,65 @@ function rndInt(w, n) {
   return w.rng % n;
 }
 
-/** 初始化所有 Boss 地图机关状态 */
+/** 初始化所有 Boss 地图机关状态（支持 sanctum 崩塌圣坛 与 lab 地下实验室） */
 export function initBossMapState(w, tier, opts = {}) {
+  const mapId = normBossMap(opts.bossMapId || (w.map && w.map.bossMapId));
+  const isLab = mapId === 'lab';
   const reconDur = opts.reconDur ?? BOSS_EXT.reconDur;
   const coreUnlockAt = opts.coreUnlockAt ?? tier.coreUnlockAt;
+  const sanctuary = isLab ? BOSS_LAB.sanctuary : BOSS_MODE.sanctuary;
+  const fogSpan = isLab ? BOSS_LAB.fogSpan : 4600;
+  const dronesSrc = isLab ? BOSS_LAB.droneSpawns : BOSS_EXT.droneSpawns;
+  const pylonsSrc = isLab ? BOSS_LAB.pylons : BOSS_MODE.pylons;
+  const turretsSrc = isLab ? BOSS_LAB.turrets : BOSS_EXT.turrets;
+  const ciphersSrc = isLab ? BOSS_LAB.ciphers : BOSS_EXT.ciphers;
+  const shrinesSrc = isLab ? BOSS_LAB.shrines : BOSS_MODE.shrines;
+  const crystalsSrc = isLab ? BOSS_LAB.crystals : BOSS_MODE.crystals;
+  const dWallsSrc = isLab ? BOSS_LAB.destructibleWalls : BOSS_MODE.destructibleWalls;
+  const sWallsSrc = isLab ? BOSS_LAB.sealWalls : BOSS_MODE.sealWalls;
   return {
+    mapId,
+    isLab,
+    sanctuary,
+    fogSpan,
+    portals: isLab ? BOSS_LAB.portals : BOSS_MODE.portals,
+    launchPads: isLab ? BOSS_LAB.launchPads : BOSS_MODE.launchPads,
+    windTunnels: isLab ? BOSS_LAB.windTunnels : BOSS_MODE.windTunnels,
+    ironDoors: isLab ? BOSS_LAB.ironDoors.map(d => ({
+      id: d.id, x: d.x, y: d.y, w: d.w, h: d.h, axis: d.axis, label: d.label,
+      sw: d.sw.map(s => ({ ...s })), closed: false, closedUntil: 0, cdUntil: 0,
+    })) : [],
     reconDur,
     reconActive: reconDur > 0,
     activeDrone: 0,
-    drones: BOSS_EXT.droneSpawns.map(d => ({ id: d.id, x: d.x, y: d.y, uid: 0, respawnAt: 0 })),
+    drones: dronesSrc.map(d => ({ id: d.id, x: d.x, y: d.y, uid: 0, respawnAt: 0 })),
     preRevealed: 0,
     core: {
       uid: 0, hp: tier.coreHp, maxHp: tier.coreHp,
       unlockAt: coreUnlockAt, unlocked: coreUnlockAt <= 0,
       shieldUntil: 0, relockUntil: 0,
     },
-    pylons: BOSS_MODE.pylons.map(p => ({ id: p.id, x: p.x, y: p.y, r: p.r, prog: 0, cdUntil: 0 })),
+    pylons: pylonsSrc.map(p => ({ id: p.id, x: p.x, y: p.y, r: p.r, prog: 0, cdUntil: 0 })),
     pylonGlobalLockUntil: 0,
-    turrets: BOSS_EXT.turrets.map(t => ({ id: t.id, x: t.x, y: t.y, r: t.r, load: 0, cdUntil: 0, warn: null })),
-    shells: [], // 飞行中的轨道重型炮弹（Boss 可躲避）
-    ciphers: BOSS_EXT.ciphers.map(c => ({ id: c.id, x: c.x, y: c.y, r: c.r, prog: 0, done: false, locked: false, workers: 0 })),
+    turrets: turretsSrc.map(t => ({ id: t.id, x: t.x, y: t.y, r: t.r, load: 0, cdUntil: 0, warn: null })),
+    shells: [], // 飞行中的轨道/粒子重型炮弹（Boss 可躲避）
+    ciphers: ciphersSrc.map(c => ({ id: c.id, x: c.x, y: c.y, r: c.r, prog: 0, done: false, locked: false, workers: 0 })),
     ciphersDone: 0,
-    shrines: BOSS_MODE.shrines.map(s => ({
+    shrines: shrinesSrc.map(s => ({
       id: s.id, x: s.x, y: s.y, r: s.r,
       active: (opts.shrineInitialAt ?? BOSS_MODE.shrineInitialAt) <= 0,
       nextAt: opts.shrineInitialAt ?? BOSS_MODE.shrineInitialAt,
       capTeam: -1, prog: 0,
     })),
-    crystals: BOSS_MODE.crystals.map(c => ({ id: c.id, x: c.x, y: c.y, uid: 0, respawnAt: 0 })),
+    crystals: crystalsSrc.map(c => ({ id: c.id, x: c.x, y: c.y, theme: c.theme || 'crystal', uid: 0, respawnAt: 0 })),
     walls: [
-      ...BOSS_MODE.destructibleWalls.map(wl => ({ id: wl.id, x: wl.x, y: wl.y, r: wl.r, seal: false, hp: tier.wallHp, maxHp: tier.wallHp, uid: 0, broken: false, fortifiedUntil: 0 })),
-      ...BOSS_MODE.sealWalls.map(wl => ({ id: wl.id, x: wl.x, y: wl.y, r: wl.r, seal: true, hp: tier.sealWallHp, maxHp: tier.sealWallHp, uid: 0, broken: false, fortifiedUntil: 0 })),
+      ...dWallsSrc.map(wl => ({ id: wl.id, x: wl.x, y: wl.y, r: wl.r, w: wl.w || 0, h: wl.h || 0, sub: wl.sub || 'wall', seal: false, hp: tier.wallHp, maxHp: tier.wallHp, uid: 0, broken: false, fortifiedUntil: 0 })),
+      ...sWallsSrc.map(wl => ({ id: wl.id, x: wl.x, y: wl.y, r: wl.r, w: wl.w || 0, h: wl.h || 0, sub: wl.sub || 'seal', seal: true, hp: tier.sealWallHp, maxHp: tier.sealWallHp, uid: 0, broken: false, fortifiedUntil: 0 })),
     ],
     nextPowerupAt: opts.powerupInterval ?? BOSS_MODE.powerupInterval,
     powerupInterval: opts.powerupInterval ?? BOSS_MODE.powerupInterval,
     powerups: [],
-    fog: initCleanerFog(), // 32x32 清除者团队共享地形探索网格（开局仅庇护所与中心核心已知）
+    fog: initCleanerFog(sanctuary, fogSpan),
   };
 }
 
@@ -142,8 +166,15 @@ export function spawnBossMapEntities(w) {
 export function spawnWallEntity(w, wl, hp) {
   wl.broken = false;
   wl.hp = Math.round(hp);
-  if (!w.map.pillars.some(p => p.wallId === wl.id)) {
+  if (wl.w && wl.h && w.map.rectWalls) {
+    if (!w.map.rectWalls.some(p => p.wallId === wl.id)) {
+      w.map.rectWalls.push({ x: wl.x, y: wl.y, w: wl.w, h: wl.h, wallId: wl.id, seal: wl.seal, sub: wl.sub });
+      invalidateNavGrid(w.map);
+    }
+  } else if (!w.map.pillars.some(p => p.wallId === wl.id)) {
     w.map.pillars.push({ x: wl.x, y: wl.y, r: wl.r, wallId: wl.id, seal: wl.seal });
+    invalidatePillarGrid(w.map);
+    invalidateNavGrid(w.map);
   }
   const u = {
     id: w.nextId++, kind: 'wall', wallId: wl.id, seal: wl.seal, npc: true, fixed: true, teamId: 2, heroId: 'wall',
@@ -221,7 +252,7 @@ export function descendBoss(w) {
   if (bossU) {
     bossU.reconHidden = false;
     bossU.invuln = false;
-    bossU.x = 0; bossU.y = -320;
+    bossU.x = b.isLab ? BOSS_LAB.bossDescendPos.x : 0; bossU.y = b.isLab ? BOSS_LAB.bossDescendPos.y : -320;
     recompute(w, bossU);
     // 每提前揭露 1 名清除者，获 +3% 移速（20s）情报加成
     if (b.preRevealed > 0) {
@@ -244,9 +275,10 @@ export function onCrystalDestroyed(w, crystal, src) {
     if (Math.hypot(u.x - crystal.x, u.y - crystal.y) <= rad + u.radius) {
       w.fx.dealDamage(w, src || crystal, u, BOSS_MODE.crystalBoomDmg, 'magic', { kind: 'crystalBoom', bossBonus: true });
       applyStatus(w, u, { type: 'stun', dur: BOSS_MODE.crystalBoomStun, src: src ? src.id : null });
+      if (slot && slot.theme === 'cryo') applyStatus(w, u, { type: 'slow', key: 'cryoBlast', dur: 2.5, pct: 0.42, src: src ? src.id : null });
     }
   }
-  emit(w, { e: 'crystalBoom', x: Math.round(crystal.x), y: Math.round(crystal.y), r: rad, tm: srcTeam });
+  emit(w, { e: 'crystalBoom', x: Math.round(crystal.x), y: Math.round(crystal.y), r: rad, tm: srcTeam, cryo: (slot && slot.theme === 'cryo') ? 1 : 0 });
 }
 
 /** 可破坏墙体 / 边缘深渊封印墙被击碎：立刻解除碰撞；深渊封印墙破封刷出 2 只裂隙噬魂兽攻击清除者 */
@@ -255,6 +287,9 @@ export function onWallDestroyed(w, wallUnit, src) {
   const wl = w.boss.walls.find(x => x.id === wallUnit.wallId);
   if (wl) { wl.broken = true; wl.hp = 0; wl.uid = 0; wl.fortifiedUntil = 0; }
   w.map.pillars = w.map.pillars.filter(p => p.wallId !== wallUnit.wallId);
+  if (w.map.rectWalls) w.map.rectWalls = w.map.rectWalls.filter(p => p.wallId !== wallUnit.wallId);
+  invalidatePillarGrid(w.map);
+  invalidateNavGrid(w.map);
   emit(w, { e: 'wallBreak', id: wallUnit.wallId, x: Math.round(wallUnit.x), y: Math.round(wallUnit.y), r: wallUnit.radius, seal: wallUnit.seal ? 1 : 0 });
   if (wallUnit.seal) {
     const scale = w.boss.tier.buffScale || 1;
@@ -290,7 +325,7 @@ function spawnPowerup(w) {
     const a = (rndInt(w, 360) * Math.PI) / 180;
     const rad = 420 + rndInt(w, 1280);
     const tx = Math.round(Math.cos(a) * rad), ty = Math.round(Math.sin(a) * rad);
-    const blocked = w.map.pillars.some(pl => Math.hypot(tx - pl.x, ty - pl.y) < pl.r + 75);
+    const blocked = w.map.pillars.some(pl => Math.hypot(tx - pl.x, ty - pl.y) < pl.r + 75) || (w.map.rectWalls && w.map.rectWalls.some(rw => Math.abs(tx - rw.x) < rw.w * 0.5 + 75 && Math.abs(ty - rw.y) < rw.h * 0.5 + 75));
     if (!blocked) { px = tx; py = ty; break; }
   }
   const pu = { id: w.nextId++, kind: spec.id, name: spec.name, x: px, y: py, r: BOSS_MODE.powerupPickupR };
@@ -369,12 +404,12 @@ export function updateBossMap(w, dt) {
   }
 
   // 1b. 清除者团队共享地形探索迷雾点亮（任意清除者走近 580px 永久点亮）
-  if (b.fog) { for (const s of slayers) revealFogAt(b.fog, s.x, s.y, BOSS_EXT.cleanerVision); }
+  if (b.fog) { for (const s of slayers) revealFogAt(b.fog, s.x, s.y, BOSS_EXT.cleanerVision, b.fogSpan); }
 
   // 2. 图外安全庇护所（清除者回血 12%/s + 状态标记）& 隐身草丛 + 星能风道
   for (const u of heroes) {
-    u.inSafe = u.teamId === 1 && inSanctuary(u.x, u.y);
-    u.inWind = inWindTunnel(u.x, u.y);
+    u.inSafe = u.teamId === 1 && inSanctuary(u.x, u.y, b.sanctuary);
+    u.inWind = inWindTunnel(u.x, u.y, b.windTunnels);
     if (u.inSafe) {
       u.safeHealT = (u.safeHealT || 0) + dt;
       if (u.safeHealT >= 0.5) {
@@ -521,10 +556,49 @@ export function updateBossMap(w, dt) {
   }
   b.shells = keepShells;
 
+  // 7.5 实验室重型电动铁门（踩踏门旁开关落锁封路 6s，到期自动开启并进入 16s 冷却，闭合瞬间轻推门缝单位绝不卡模）
+  if (b.ironDoors && b.ironDoors.length) {
+    for (const dr of b.ironDoors) {
+      if (dr.closed && w.time >= dr.closedUntil - 1e-6) {
+        dr.closed = false;
+        if (w.map.rectWalls) w.map.rectWalls = w.map.rectWalls.filter(rw => rw.doorId !== dr.id);
+        invalidateNavGrid(w.map);
+        emit(w, { e: 'ironDoor', id: dr.id, open: 1, x: dr.x, y: dr.y });
+      } else if (!dr.closed && w.time >= dr.cdUntil - 1e-6) {
+        let triggered = false;
+        for (const u of heroes) {
+          if (u.reconHidden) continue;
+          for (const sw of dr.sw) {
+            if (Math.hypot(u.x - sw.x, u.y - sw.y) <= BOSS_LAB.ironDoorSwitchR + u.radius * 0.4) { triggered = true; break; }
+          }
+          if (triggered) break;
+        }
+        if (triggered) {
+          dr.closed = true;
+          dr.closedUntil = w.time + BOSS_LAB.ironDoorDur;
+          dr.cdUntil = dr.closedUntil + BOSS_LAB.ironDoorCd;
+          if (w.map.rectWalls) w.map.rectWalls.push({ x: dr.x, y: dr.y, w: dr.w, h: dr.h, doorId: dr.id });
+          invalidateNavGrid(w.map);
+          // 将恰好站在门缝里的单位轻推到最近安全侧，绝不卡模
+          const hx = dr.w * 0.5, hy = dr.h * 0.5;
+          for (const u of w.units) {
+            if (u.dead || u.fixed || u.reconHidden) continue;
+            if (Math.abs(u.x - dr.x) < hx + u.radius + 4 && Math.abs(u.y - dr.y) < hy + u.radius + 4) {
+              if (dr.axis === 'h') u.y = dr.y + (u.y >= dr.y ? 1 : -1) * (hy + u.radius + 10);
+              else u.x = dr.x + (u.x >= dr.x ? 1 : -1) * (hx + u.radius + 10);
+              resolveStatic(w.map, u);
+            }
+          }
+          emit(w, { e: 'ironDoor', id: dr.id, open: 0, x: dr.x, y: dr.y, w: dr.w, h: dr.h });
+        }
+      }
+    }
+  }
+
   // 8. 4 处弹射跃迁踏板（双方可用）
   for (const u of heroes) {
     if (u.reconHidden || u.dash || w.time < (u.padCdUntil || 0)) continue;
-    for (const pd of BOSS_MODE.launchPads) {
+    for (const pd of b.launchPads) {
       if (Math.hypot(u.x - pd.x, u.y - pd.y) <= pd.r + u.radius * 0.4) {
         u.padCdUntil = w.time + BOSS_MODE.launchCd;
         u.dash = { kind: 'launchPad', dirX: pd.dx, dirY: pd.dy, speed: BOSS_MODE.launchSpeed, remaining: BOSS_MODE.launchDist, ghost: true };
@@ -539,14 +613,14 @@ export function updateBossMap(w, dt) {
   for (const u of heroes) {
     if (u.reconHidden || w.time < (u.portalCdUntil || 0)) { u.portalT = 0; continue; }
     let inP = null;
-    for (const pt of BOSS_MODE.portals) {
+    for (const pt of b.portals) {
       if (Math.hypot(u.x - pt.x, u.y - pt.y) <= pt.r + u.radius * 0.4) { inP = pt; break; }
     }
     if (!inP) { u.portalT = 0; u.portalId = -1; continue; }
     if (u.portalId !== inP.id) { u.portalId = inP.id; u.portalT = 0; }
     u.portalT += dt;
     if (u.portalT >= BOSS_MODE.portalDelay - 1e-6) {
-      const dst = BOSS_MODE.portals[inP.pair];
+      const dst = b.portals[inP.pair];
       const x0 = Math.round(u.x), y0 = Math.round(u.y);
       u.x = dst.x; u.y = dst.y;
       u.portalT = 0; u.portalId = -1;
@@ -671,6 +745,8 @@ export function bossMapSnap(w) {
   if (!b) return {};
   const rt = w.match.roundTime;
   return {
+    mp: b.mapId || 'sanctum',
+    fs: b.fogSpan || 4600,
     rc: b.reconActive ? 1 : 0,
     rcT: b.reconActive ? Math.max(0, Math.round((b.reconDur - rt) * 10) / 10) : 0,
     ad: b.activeDrone,
@@ -690,10 +766,11 @@ export function bossMapSnap(w) {
     ciD: b.ciphersDone, ciM: BOSS_EXT.cipherMaxDone,
     sh: b.shrines.map(s => ({ id: s.id, x: s.x, y: s.y, r: s.r, ac: s.active ? 1 : 0, tm: s.capTeam, pr: Math.round(s.prog * 100) / 100, cd: s.active ? 0 : Math.max(0, Math.round((s.nextAt - rt) * 10) / 10) })),
     pu: b.powerups.map(p => ({ id: p.id, k: p.kind, x: p.x, y: p.y, r: p.r })),
-    wl: b.walls.map(wl => ({ id: wl.id, x: wl.x, y: wl.y, r: wl.r, sl: wl.seal ? 1 : 0, hp: wl.hp, mhp: wl.maxHp, br: wl.broken ? 1 : 0, ft: wl.fortifiedUntil > w.time ? 1 : 0 })),
+    wl: b.walls.map(wl => ({ id: wl.id, x: wl.x, y: wl.y, r: wl.r, w: wl.w || 0, h: wl.h || 0, sb: wl.sub || 'wall', sl: wl.seal ? 1 : 0, hp: wl.hp, mhp: wl.maxHp, br: wl.broken ? 1 : 0, ft: wl.fortifiedUntil > w.time ? 1 : 0 })),
+    id: (b.ironDoors || []).map(d => ({ id: d.id, x: d.x, y: d.y, w: d.w, h: d.h, ax: d.axis, cl: d.closed ? 1 : 0, t: d.closed ? Math.max(0, Math.round((d.closedUntil - w.time) * 10) / 10) : 0, cd: d.closed ? 0 : Math.max(0, Math.round((d.cdUntil - w.time) * 10) / 10), sw: d.sw })),
     cr: b.crystals.map(c => {
       const cu = c.uid ? w.units.find(u => u.id === c.uid && !u.dead) : null;
-      return { id: c.id, x: c.x, y: c.y, hp: cu ? Math.round(cu.hp) : 0, mhp: BOSS_MODE.crystalHp, cd: cu ? 0 : Math.max(0, Math.round((c.respawnAt - w.time) * 10) / 10) };
+      return { id: c.id, x: c.x, y: c.y, th: c.theme || 'crystal', hp: cu ? Math.round(cu.hp) : 0, mhp: BOSS_MODE.crystalHp, cd: cu ? 0 : Math.max(0, Math.round((c.respawnAt - w.time) * 10) / 10) };
     }),
     fg: b.fog ? (() => { let s = ''; for (let i = 0; i < b.fog.length; i += 4) s += ((b.fog[i] ? 8 : 0) | (b.fog[i + 1] ? 4 : 0) | (b.fog[i + 2] ? 2 : 0) | (b.fog[i + 3] ? 1 : 0)).toString(16); return s; })() : '',
   };

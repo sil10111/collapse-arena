@@ -1,6 +1,9 @@
 // Boss 讨伐模式真实立体建筑地图（离屏高精度地形缓存 + 立体墙体/投射阴影 + 沉浸氛围粒子 + 全场景镜头震动）
 import { BOSS_MODE, BOSS_EXT } from './shared/config/bossMode.js';
 import { MAPS } from './shared/config/maps.js';
+import { BOSS_LAB } from './shared/config/bossLab.js';
+import { getLabGroundCanvas, drawLabIronDoors, drawLabRectWall, drawBossGuidance, drawAimBoss, drawTeleBoss } from './fxLab.js';
+export { drawBossGuidance, drawAimBoss, drawTeleBoss };
 
 const TAU = Math.PI * 2;
 const groundCache = new Map(); // phase (1|2|3) -> offscreen HTMLCanvasElement
@@ -230,22 +233,31 @@ export function updateClientFog() {}
 export function drawBossArena(rnd, st, me, t) {
   const ctx = rnd.ctx, s = rnd.cam.s, bm = st.bm;
   const phase = (bm && bm.ph) || 1;
+  const isLab = !!(bm && bm.mp === 'lab');
 
-  // 1. 离屏缓存的高精度石质立体地形底图（单次 drawImage，稳稳 60fps）
-  const gcv = getBossGroundCanvas(phase);
-  if (gcv) {
-    const tl = rnd.ws(-2300, -2300);
-    const span = 4600 * s;
-    ctx.drawImage(gcv, tl.x, tl.y, span, span);
+  // 1. 离屏缓存的高精度立体地形底图（单次 drawImage，稳稳 60fps）
+  if (isLab) {
+    const gcv = getLabGroundCanvas(phase);
+    if (gcv) {
+      const tl = rnd.ws(-BOSS_LAB.rect.hw, -BOSS_LAB.rect.hh);
+      ctx.drawImage(gcv, tl.x, tl.y, BOSS_LAB.rect.hw * 2 * s, BOSS_LAB.rect.hh * 2 * s);
+    }
+  } else {
+    const gcv = getBossGroundCanvas(phase);
+    if (gcv) {
+      const tl = rnd.ws(-2300, -2300);
+      const span = 4600 * s;
+      ctx.drawImage(gcv, tl.x, tl.y, span, span);
+    }
   }
 
-  // 2. 图外安全庇护所（西南角合金掩体堡垒 + 强化门廊通道 + 温暖青绿照明光晕）
-  const scfg = BOSS_MODE.sanctuary;
+  // 2. 图外安全庇护所（圣坛西南庇护舱 / 实验室西壁外净化安全舱）
+  const scfg = isLab ? BOSS_LAB.sanctuary : BOSS_MODE.sanctuary;
   const sp = rnd.ws(scfg.x, scfg.y), sr = scfg.r * s;
   const isBossView = me && me.team === 0;
   ctx.save();
-  // 门廊合金走廊（连接主场地与安全庇护所）
-  const g0 = rnd.ws(-1480, 1480), g1 = rnd.ws(-1600, 1600);
+  const g0 = isLab ? rnd.ws(-2540, scfg.gateY) : rnd.ws(-1480, 1480);
+  const g1 = isLab ? rnd.ws(-2760, scfg.gateY) : rnd.ws(-1600, 1600);
   ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 170 * s; ctx.lineCap = 'butt';
   ctx.beginPath(); ctx.moveTo(g0.x, g0.y); ctx.lineTo(g1.x, g1.y); ctx.stroke();
   ctx.strokeStyle = 'rgba(52,211,153,0.45)'; ctx.lineWidth = 3 * s;
@@ -273,19 +285,24 @@ export function drawBossArena(rnd, st, me, t) {
 
   if (!bm) return;
 
-  // 3. 2 条星风疾驰风道（立体导流光带 + 流动气旋）
-  for (const wt of BOSS_MODE.windTunnels || []) {
-    const a = rnd.ws(wt.x1, wt.y1), b = rnd.ws(wt.x2, wt.y2);
+  // 3. 2 条星能风道 / 极速磁浮廊道（立体导流光带 + 流动气旋）
+  const wtList = isLab ? BOSS_LAB.windTunnels : BOSS_MODE.windTunnels;
+  for (const wt of wtList || []) {
+    const a = rnd.ws(wt.x0, wt.y), b = rnd.ws(wt.x1, wt.y);
     ctx.save();
-    ctx.strokeStyle = 'rgba(14,165,233,0.16)'; ctx.lineWidth = wt.w * s; ctx.lineCap = 'round';
+    ctx.strokeStyle = isLab ? 'rgba(34,211,238,0.18)' : 'rgba(14,165,233,0.16)'; ctx.lineWidth = wt.hh * 2 * s; ctx.lineCap = 'butt';
     ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-    ctx.strokeStyle = 'rgba(125,211,252,0.55)'; ctx.lineWidth = 3 * s; ctx.setLineDash([18 * s, 14 * s]); ctx.lineDashOffset = -t * 95 * s;
+    ctx.strokeStyle = 'rgba(125,211,252,0.6)'; ctx.lineWidth = 3 * s; ctx.setLineDash([18 * s, 14 * s]); ctx.lineDashOffset = -t * 95 * s;
     ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
     ctx.restore();
   }
 
-  // 4. 4 处高空弹射板（立体机械液压平台 + 动态箭头）
-  for (const pd of BOSS_MODE.launchPads || []) {
+  // 3.5 实验室 8 扇可开关重型电动铁门
+  if (isLab) drawLabIronDoors(rnd, bm, t);
+
+  // 4. 4 处高空弹射板 / 电磁弹射垫
+  const padList = isLab ? BOSS_LAB.launchPads : BOSS_MODE.launchPads;
+  for (const pd of padList || []) {
     const p = rnd.ws(pd.x, pd.y), pr = pd.r * s;
     drawExtrudedBlock(ctx, p.x, p.y, pr, s, { sides: 8, topCol: '#1e293b', sideCol: '#090e1a', rimCol: '#38bdf8', glowCol: 'rgba(56,189,248,0.45)', height: 7 });
     const ang = Math.atan2(pd.dy, pd.dx);
@@ -297,7 +314,8 @@ export function drawBossArena(rnd, st, me, t) {
   }
 
   // 5. 4 座跃迁传送门（立体环状石基 + 旋转虫洞漩涡）
-  for (const pt of BOSS_MODE.portals || []) {
+  const ptList = isLab ? BOSS_LAB.portals : BOSS_MODE.portals;
+  for (const pt of ptList || []) {
     const p = rnd.ws(pt.x, pt.y), pr = pt.r * s;
     const col = pt.id < 2 ? '#38bdf8' : '#c084fc';
     drawExtrudedBlock(ctx, p.x, p.y, pr, s, { sides: 12, topCol: '#0f172a', sideCol: '#020617', rimCol: col, glowCol: col, height: 8 });
@@ -353,7 +371,7 @@ export function drawBossArena(rnd, st, me, t) {
       ctx.strokeStyle = 'rgba(248,113,113,0.8)'; ctx.lineWidth = 3 * s; ctx.setLineDash([10 * s, 6 * s]);
       ctx.beginPath(); ctx.moveTo(p.x, p.y - 4 * s); ctx.lineTo(tp.x, tp.y); ctx.stroke();
       ctx.setLineDash([]);
-      ctx.beginPath(); ctx.arc(tp.x, tp.y, BOSS_EXT.turretBlastR * s, 0, TAU);
+      ctx.beginPath(); ctx.arc(tp.x, tp.y, BOSS_EXT.turretShellR * s, 0, TAU);
       ctx.fillStyle = `rgba(239,68,68,${0.15 + tu.wn[2] * 0.25})`; ctx.fill();
       ctx.strokeStyle = '#f87171'; ctx.lineWidth = 2.5 * s; ctx.stroke();
       ctx.restore();
@@ -372,6 +390,7 @@ export function drawBossArena(rnd, st, me, t) {
   // 10. 6 面可破坏战术墙体 + 4 处边缘深渊封印墙（真实厚重立体建筑墙体 + 裂纹剥落 + 血条）
   for (const wl of bm.wl || []) {
     if (wl.br) continue;
+    if (wl.w && wl.h) { drawLabRectWall(rnd, wl, t); continue; }
     const p = rnd.ws(wl.x, wl.y), pr = wl.r * s;
     const hpPct = wl.hp / Math.max(1, wl.mhp);
     drawExtrudedBlock(ctx, p.x, p.y, pr, s, {
@@ -392,11 +411,15 @@ export function drawBossArena(rnd, st, me, t) {
     }
   }
 
-  // 11. 4 座熔核晶柱（立体晶体柱 + 灼热内芯）
+  // 11. 4 座熔核晶柱 / 低温液氮储罐
   for (const cr of bm.cr || []) {
     if (cr.hp <= 0) continue;
     const p = rnd.ws(cr.x, cr.y), pr = 34 * s;
-    drawExtrudedBlock(ctx, p.x, p.y, pr, s, { sides: 5, rot: t * 0.4, topCol: '#7c2d12', sideCol: '#290d06', rimCol: '#fb923c', glowCol: '#fde047', hpPct: cr.hp / Math.max(1, cr.mhp), height: 16 });
+    if (cr.th === 'cryo') {
+      drawExtrudedBlock(ctx, p.x, p.y, pr, s, { sides: 10, rot: t * 0.25, topCol: '#0e3a52', sideCol: '#061a29', rimCol: '#22d3ee', glowCol: '#a5f3fc', hpPct: cr.hp / Math.max(1, cr.mhp), height: 18 });
+    } else {
+      drawExtrudedBlock(ctx, p.x, p.y, pr, s, { sides: 5, rot: t * 0.4, topCol: '#7c2d12', sideCol: '#290d06', rimCol: '#fb923c', glowCol: '#fde047', hpPct: cr.hp / Math.max(1, cr.mhp), height: 16 });
+    }
   }
 
   // 12. 地图中心 (0,0) 稳定核心（立体圣坛基座 + 悬浮旋转核心 + 护盾穹顶）
@@ -679,29 +702,55 @@ function isExplored(bm, x, y) {
 export function drawBossMinimap(r, state, meInfo, t) {
   const bm = state.bm;
   if (!bm) return;
-  const mySlot = typeof meInfo === 'object' ? meInfo.slot : meInfo;
   const ctx = r.ctx;
-  const me = state.u && state.u.find(u => u.s === mySlot);
-  const isBossView = me ? me.tm === 0 : (state.pl && state.pl[mySlot] && state.pl[mySlot].tm === 0);
-  const mr = Math.min(78, Math.max(54, Math.min(r.w, r.h) * 0.11));
-  const cx = mr + 14, cy = Math.min(r.h - mr - 14, 108 + mr);
-  const sc = mr / 2200;
-  const tx = wx => cx + wx * sc, ty = wy => cy + wy * sc;
-  const vis = (wx, wy) => isBossView || isExplored(bm, wx, wy);
+  const mySlot = typeof meInfo === 'object' ? meInfo.slot : meInfo;
+  const isBossView = (typeof meInfo === 'object' ? meInfo.team : 0) === 0;
+  const isLab = bm.mp === 'lab';
+  const me = state.u && state.u.find(u => u.s === mySlot && !u.dead);
+  const fogSpan = bm.fs || (isLab ? BOSS_LAB.fogSpan : 4600);
+
+  const mw = isLab ? 136 : 124, mh = isLab ? 110 : 124;
+  const mx = r.w - mw - 12, my = 52;
+  const cx = mx + mw / 2, cy = my + mh / 2;
+  const scX = isLab ? (mw - 10) / (BOSS_LAB.rect.hw * 2) : (mw / 2 - 4) / 2300;
+  const scY = isLab ? (mh - 10) / (BOSS_LAB.rect.hh * 2) : scX;
+  const tx = wx => cx + wx * scX, ty = wy => cy + wy * scY;
+
+  const vis = (wx, wy) => {
+    if (isBossView || !bm.fg) return true;
+    const gx = Math.max(0, Math.min(31, Math.floor((wx + fogSpan / 2) / (fogSpan / 32))));
+    const gy = Math.max(0, Math.min(31, Math.floor((wy + fogSpan / 2) / (fogSpan / 32))));
+    const idx = gy * 32 + gx;
+    const nib = parseInt(bm.fg[idx >> 2] || '0', 16);
+    return !!(nib & (8 >> (idx & 3)));
+  };
 
   ctx.save();
-  ctx.beginPath(); ctx.arc(cx, cy, mr + 3, 0, TAU);
-  ctx.fillStyle = 'rgba(6,10,20,0.86)'; ctx.fill();
-  ctx.strokeStyle = isBossView ? 'rgba(255,42,75,0.65)' : 'rgba(52,211,153,0.65)'; ctx.lineWidth = 2; ctx.stroke();
-  ctx.beginPath(); ctx.arc(cx, cy, mr, 0, TAU); ctx.clip();
+  if (isLab) {
+    ctx.fillStyle = 'rgba(7,12,24,0.92)';
+    ctx.fillRect(mx, my, mw, mh);
+    ctx.strokeStyle = 'rgba(56,189,248,0.55)'; ctx.lineWidth = 1.5;
+    ctx.strokeRect(mx, my, mw, mh);
+  } else {
+    const mr = mw / 2;
+    ctx.beginPath(); ctx.arc(cx, cy, mr, 0, TAU);
+    ctx.fillStyle = 'rgba(7,12,24,0.88)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(148,163,184,0.45)'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.clip();
+  }
 
+  // 清除者小地图 32×32 迷雾（离屏 64×64 缓存）
   if (!isBossView && bm.fg) {
-    if (!fogCanvas && typeof document !== 'undefined') { fogCanvas = document.createElement('canvas'); fogCanvas.width = 64; fogCanvas.height = 64; }
-    if (fogCanvas && fogCacheKey !== bm.fg) {
-      fogCacheKey = bm.fg;
+    if (!fogCanvas && typeof document !== 'undefined') {
+      fogCanvas = document.createElement('canvas');
+      fogCanvas.width = 64; fogCanvas.height = 64;
+    }
+    const fKey = bm.mp + ':' + bm.fg;
+    if (fogCanvas && fogCacheKey !== fKey) {
+      fogCacheKey = fKey;
       const fctx = fogCanvas.getContext('2d');
       fctx.fillStyle = 'rgba(2,6,16,0.92)'; fctx.fillRect(0, 0, 64, 64);
-      fctx.fillStyle = 'rgba(30,41,59,0.6)';
+      fctx.fillStyle = 'rgba(30,41,59,0.62)';
       for (let gy = 0; gy < 32; gy++) {
         for (let gx = 0; gx < 32; gx++) {
           const idx = gy * 32 + gx;
@@ -709,18 +758,34 @@ export function drawBossMinimap(r, state, meInfo, t) {
         }
       }
     }
-    if (fogCanvas) ctx.drawImage(fogCanvas, cx - mr, cy - mr, mr * 2, mr * 2);
+    if (fogCanvas) {
+      if (isLab) ctx.drawImage(fogCanvas, mx + 2, my + 2, mw - 4, mh - 4);
+      else ctx.drawImage(fogCanvas, cx - mw / 2, cy - mh / 2, mw, mh);
+    }
   }
 
-  const scfg = BOSS_MODE.sanctuary;
+  // 实验室 26 段承重长墙与 8 扇铁门小地图投影
+  if (isLab) {
+    ctx.fillStyle = 'rgba(148,163,184,0.55)';
+    for (const w of BOSS_LAB.rectWalls) {
+      ctx.fillRect(tx(w.x - w.w / 2), ty(w.y - w.h / 2), Math.max(1.5, w.w * scX), Math.max(1.5, w.h * scY));
+    }
+    for (const dr of bm.id || []) {
+      ctx.fillStyle = dr.cl ? '#ef4444' : '#22d3ee';
+      ctx.fillRect(tx(dr.x - dr.w / 2), ty(dr.y - dr.h / 2), Math.max(2.5, dr.w * scX), Math.max(2.5, dr.h * scY));
+    }
+  }
+
+  const scfg = isLab ? BOSS_LAB.sanctuary : BOSS_MODE.sanctuary;
   if (!isBossView) {
-    ctx.beginPath(); ctx.arc(tx(scfg.x), ty(scfg.y), scfg.r * sc, 0, TAU);
-    ctx.fillStyle = 'rgba(16,185,129,0.38)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(tx(scfg.x), ty(scfg.y), Math.max(4, scfg.r * scX), 0, TAU);
+    ctx.fillStyle = 'rgba(16,185,129,0.45)'; ctx.fill();
   }
   for (const wl of bm.wl || []) {
     if (wl.br || !vis(wl.x, wl.y)) continue;
-    ctx.beginPath(); ctx.arc(tx(wl.x), ty(wl.y), Math.max(2, wl.r * sc), 0, TAU);
-    ctx.fillStyle = wl.sl ? '#a855f7' : '#94a3b8'; ctx.fill();
+    ctx.fillStyle = wl.sl ? '#d946ef' : wl.sb === 'glass' ? '#38bdf8' : wl.sb === 'door' ? '#fb923c' : '#94a3b8';
+    if (wl.w && wl.h) ctx.fillRect(tx(wl.x - wl.w / 2), ty(wl.y - wl.h / 2), Math.max(2.5, wl.w * scX), Math.max(2.5, wl.h * scY));
+    else { ctx.beginPath(); ctx.arc(tx(wl.x), ty(wl.y), Math.max(2, wl.r * scX), 0, TAU); ctx.fill(); }
   }
   for (const ci of bm.ci || []) {
     if (!vis(ci.x, ci.y)) continue;
@@ -731,7 +796,7 @@ export function drawBossMinimap(r, state, meInfo, t) {
     if (!vis(tu.x, tu.y)) continue;
     ctx.fillStyle = '#fb923c'; ctx.fillRect(tx(tu.x) - 2, ty(tu.y) - 2, 4, 4);
   }
-  ctx.beginPath(); ctx.arc(tx(0), ty(0), 5, 0, TAU);
+  ctx.beginPath(); ctx.arc(tx(0), ty(0), 4.5, 0, TAU);
   ctx.fillStyle = bm.core && bm.core.ul ? '#facc15' : '#38bdf8'; ctx.fill();
   for (const u of state.u || []) {
     if (u.dead || u.hid || u.st || u.wl || u.cr) continue;

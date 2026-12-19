@@ -3,6 +3,7 @@ import { isLaneMode, isBossMode } from './mode.js';
 import { updateBossMode, bossSnap } from './bossMode.js';
 import { updateBossHeroes, zoneBossSnap, snapBossHero } from './bossHeroes.js';
 import { MAPS, DEFAULT_MAP } from '../config/maps.js';
+import { normBossMap } from '../config/bossLab.js';
 import { DT, TICK_RATE, mulberry32, emit } from './core.js';
 import { updateStatuses, recompute, shieldTotal } from './statusSystem.js';
 import { arbiter } from './physics.js';
@@ -23,8 +24,9 @@ export { DT, TICK_RATE };
 
 export function createWorld(opts = {}) {
   const seed = (opts.seed ?? 1) >>> 0;
-  const baseMap = MAPS[opts.mapId || (opts.mode === '5v5' ? 'rift' : opts.mode === '3v3' ? 'twinLanes' : isBossMode(opts.mode) ? 'bossArena' : DEFAULT_MAP)];
-  const mapInst = isBossMode(opts.mode) ? { ...baseMap, pillars: baseMap.pillars.map(p => ({ ...p })) } : baseMap;
+  const bossMapId = isBossMode(opts.mode) ? normBossMap(opts.bossMapId) : null;
+  const baseMap = MAPS[opts.mapId || (opts.mode === '5v5' ? 'rift' : opts.mode === '3v3' ? 'twinLanes' : isBossMode(opts.mode) ? (bossMapId === 'lab' ? 'bossLab' : 'bossArena') : DEFAULT_MAP)];
+  const mapInst = isBossMode(opts.mode) ? { ...baseMap, pillars: baseMap.pillars.map(p => ({ ...p })), ...(baseMap.rectWalls ? { rectWalls: baseMap.rectWalls.map(rw => ({ ...rw })) } : null) } : baseMap;
   const w = {
     map: mapInst, seed, rng: mulberry32(seed), tick: 0, time: 0,
     units: [], projectiles: [], zones: [], events: [], pending: [], nextId: 1, players: [], inputs: [],

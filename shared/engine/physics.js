@@ -21,10 +21,28 @@ export function pillarsNear(map, x, y) {
   return g.get(Math.floor(x / GRID) * 4096 + Math.floor(y / GRID)) || EMPTY;
 }
 
-/** 把圆推出石柱并限制在外墙内；返回第一个接触信息 */
+/** 清除碰撞空间网格缓存（动态门墙变化时调用） */
+export function invalidatePillarGrid(map) { if (map && map._pg) delete map._pg; }
+
+/** 点是否在矩形墙体内（含半径 r） */
+export function hitsRectWall(map, x, y, r = 0) {
+  const rw = map.rectWalls;
+  if (!rw || !rw.length) return null;
+  for (let i = 0; i < rw.length; i++) {
+    const b = rw[i], hx = b.w * 0.5, hy = b.h * 0.5;
+    const dx = Math.max(-hx, Math.min(hx, x - b.x));
+    const dy = Math.max(-hy, Math.min(hy, y - b.y));
+    const rx = x - (b.x + dx), ry = y - (b.y + dy);
+    if (rx * rx + ry * ry < r * r - 1e-9 || (r === 0 && Math.abs(x - b.x) <= hx && Math.abs(y - b.y) <= hy)) return b;
+  }
+  return null;
+}
+
+/** 把圆推出石柱、矩形长墙/铁门并限制在外墙内；返回第一个接触信息 */
 export function resolveStatic(map, u, r = u.radius) {
   let hit = null;
-  for (let iter = 0; iter < 3; iter++) {
+  const canSafe = !!(map.sanctuary && u.teamId === 1 && !u.isBossHero && !u.npc);
+  for (let iter = 0; iter < 4; iter++) {
     let moved = false;
     for (const p of pillarsNear(map, u.x, u.y)) {
       const dx = u.x - p.x, dy = u.y - p.y;
@@ -37,20 +55,62 @@ export function resolveStatic(map, u, r = u.radius) {
         moved = true;
       }
     }
-    if (map.rect) {                                       // 矩形外墙（3v3 地图）
+    if (map.rectWalls && map.rectWalls.length) {
+      for (let i = 0; i < map.rectWalls.length; i++) {
+        const b = map.rectWalls[i], hx = b.w * 0.5, hy = b.h * 0.5;
+        const cx = Math.max(b.x - hx, Math.min(b.x + hx, u.x));
+        const cy = Math.max(b.y - hy, Math.min(b.y + hy, u.y));
+        const dx = u.x - cx, dy = u.y - cy;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < r * r - 1e-9) {
+          if (d2 > 1e-9) {
+            const d = Math.sqrt(d2), nx = dx / d, ny = dy / d;
+            u.x = cx + nx * r; u.y = cy + ny * r;
+            if (!hit) hit = { kind: 'pillar', nx, ny, x: cx, y: cy };
+          } else {
+            // 圆心在矩形内：推向最近边
+            const ox = hx - Math.abs(u.x - b.x), oy = hy - Math.abs(u.y - b.y);
+            if (ox < oy) {
+              const sgn = u.x >= b.x ? 1 : -1;
+              u.x = b.x + sgn * (hx + r);
+              if (!hit) hit = { kind: 'pillar', nx: sgn, ny: 0, x: b.x + sgn * hx, y: u.y };
+            } else {
+              const sgn = u.y >= b.y ? 1 : -1;
+              u.y = b.y + sgn * (hy + r);
+              if (!hit) hit = { kind: 'pillar', nx: 0, ny: sgn, x: u.x, y: b.y + sgn * hy };
+            }
+          }
+          moved = true;
+        }
+      }
+    }
+    if (map.rect) {                                       // 矩形外墙（3v3 / 5v5 / 实验室地图）
       const hw = map.rect.hw - r, hh = map.rect.hh - r;
-      if (u.x < -hw) { u.x = -hw; if (!hit) hit = { kind: 'wall', nx: 1, ny: 0, x: -map.rect.hw, y: u.y }; moved = true; }
-      else if (u.x > hw) { u.x = hw; if (!hit) hit = { kind: 'wall', nx: -1, ny: 0, x: map.rect.hw, y: u.y }; moved = true; }
-      if (u.y < -hh) { u.y = -hh; if (!hit) hit = { kind: 'wall', nx: 0, ny: 1, x: u.x, y: -map.rect.hh }; moved = true; }
-      else if (u.y > hh) { u.y = hh; if (!hit) hit = { kind: 'wall', nx: 0, ny: -1, x: u.x, y: map.rect.hh }; moved = true; }
+      if (canSafe && map.sanctuary && inSanctuaryOrGate(u.x, u.y, map.sanctuary)) {
+        // 实验室西南图外净化安全舱：清除者可经西壁气密通道自由进出
+        const s = map.sanctuary;
+        if (u.x < -map.rect.hw + r) {
+          const ds = Math.hypot(u.x - s.x, u.y - s.y), ms = s.r - r;
+          if (ds > ms && u.x < -map.rect.hw - 30) {
+            const snx = (u.x - s.x) / ds, sny = (u.y - s.y) / ds;
+            u.x = s.x + snx * ms; u.y = s.y + sny * ms; moved = true;
+          } else if (u.x >= -map.rect.hw - 30 && Math.abs(u.y - s.gateY) > s.gateHalfW - r) {
+            u.y = s.gateY + Math.sign(u.y - s.gateY) * (s.gateHalfW - r); moved = true;
+          }
+        }
+      } else {
+        if (u.x < -hw) { u.x = -hw; if (!hit) hit = { kind: 'wall', nx: 1, ny: 0, x: -map.rect.hw, y: u.y }; moved = true; }
+        else if (u.x > hw) { u.x = hw; if (!hit) hit = { kind: 'wall', nx: -1, ny: 0, x: map.rect.hw, y: u.y }; moved = true; }
+        if (u.y < -hh) { u.y = -hh; if (!hit) hit = { kind: 'wall', nx: 0, ny: 1, x: u.x, y: -map.rect.hh }; moved = true; }
+        else if (u.y > hh) { u.y = hh; if (!hit) hit = { kind: 'wall', nx: 0, ny: -1, x: u.x, y: map.rect.hh }; moved = true; }
+      }
       if (!moved) break;
       continue;
     }
     const d = Math.hypot(u.x, u.y);
     const max = map.radius - r;
-    const canSafe = !!(map.sanctuary && u.teamId === 1 && !u.isBossHero && !u.npc);
     if (d > max + 1e-9) {
-      if (canSafe && inSanctuaryOrGate(u.x, u.y)) {
+      if (canSafe && inSanctuaryOrGate(u.x, u.y, map.sanctuary)) {
         // 清除者在图外庇护所或门廊内：仅受庇护所外圆约束
         const s = map.sanctuary, ds = Math.hypot(u.x - s.x, u.y - s.y), ms = s.r - r;
         if (ds > ms && d > map.radius + 80) {
@@ -79,9 +139,13 @@ export function resolveStatic(map, u, r = u.radius) {
 
 /** 点是否在场地边界内（圆形或矩形） */
 export function inBounds(map, x, y, r, u) {
-  if (map.rect) return Math.abs(x) <= map.rect.hw - r - 0.5 && Math.abs(y) <= map.rect.hh - r - 0.5;
+  if (map.rect) {
+    if (Math.abs(x) <= map.rect.hw - r - 0.5 && Math.abs(y) <= map.rect.hh - r - 0.5) return true;
+    if (map.sanctuary && u && u.teamId === 1 && !u.isBossHero && !u.npc && inSanctuaryOrGate(x, y, map.sanctuary)) return true;
+    return false;
+  }
   if (Math.hypot(x, y) <= map.radius - r - 0.5) return true;
-  if (map.sanctuary && u && u.teamId === 1 && !u.isBossHero && !u.npc && inSanctuaryOrGate(x, y)) return true;
+  if (map.sanctuary && u && u.teamId === 1 && !u.isBossHero && !u.npc && inSanctuaryOrGate(x, y, map.sanctuary)) return true;
   return false;
 }
 

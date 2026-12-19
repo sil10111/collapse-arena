@@ -1,3 +1,4 @@
+import { BOSS_LAB } from '../config/bossLab.js';
 // Boss 讨伐模式核心引擎：3/5/7人(5/7/11分) Boss 缩放、多层充能、定时双端增益、3+3 专属战术小技能、防连控/防秒杀/阶段爆气、核心胜负判定
 import {
   BOSS_MODE, BOSS_EXT, isBossMode, bossTierOf,
@@ -63,9 +64,13 @@ export function initBossMatch(w, opts = {}) {
 export function bossSpawnFor(w, p, idx, teamCount, isRespawn = false) {
   if (p.teamId === 0) return { x: 0, y: -320 };
   if (isRespawn) {
-    const s = BOSS_MODE.sanctuary;
+    const s = (w.boss && w.boss.sanctuary) || w.map.sanctuary || BOSS_MODE.sanctuary;
     const ang = (idx * 1.1) % (Math.PI * 2);
     return { x: Math.round(s.x + Math.cos(ang) * 90), y: Math.round(s.y + Math.sin(ang) * 90) };
+  }
+  if (w.boss && w.boss.isLab) {
+    const sp = BOSS_LAB.slayerSpawns[idx % BOSS_LAB.slayerSpawns.length];
+    return { x: sp.x, y: sp.y };
   }
   const n = Math.max(1, teamCount || (w.boss ? w.boss.tier.slayers : 4));
   const ang = -Math.PI / 2 + (idx * Math.PI * 2) / n;

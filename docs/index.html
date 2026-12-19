@@ -8,7 +8,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <title>崩塌角斗场 · Collapse Arena</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%230a0f1c' stroke='%2338bdf8' stroke-width='5'/%3E%3Cpath d='M18 46 46 18' stroke='%23f8fafc' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./style.css?v=mxueu6eb">
+<link rel="stylesheet" href="./style.css?v=mxufp7cs">
 </head>
 <body>
 <canvas id="cv"></canvas>
@@ -45,6 +45,9 @@
 </div>
 
 <div id="boss-hud" class="hidden"></div>
+<div id="boss-tip" class="hidden"></div>
+<button id="btn-boss-help" class="boss-help-btn hidden" type="button" title="地图机关图例">?</button>
+<div id="boss-legend" class="hidden"></div>
 <div id="drone-bar" class="hidden"></div>
 <button id="btn-next-drone" class="sk-next-drone hidden" type="button"><b>切机</b><small>Tab</small></button>
 <button id="btn-tac" class="sk-tac hidden" type="button"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12,2 20,7 20,17 12,22 4,17 4,7"/><circle cx="12" cy="12" r="3"/></svg><span class="sk-num"></span><span class="sk-lbl">战术</span></button>
@@ -99,7 +102,8 @@
       <article class="mode" id="m-boss">
         <div class="tag hot new">Boss 新</div>
         <h2>Boss 讨伐</h2>
-        <p>3/5/7 人非对称 · 6 名专属角色 · 中心核心攻防 · 破译台/炮台/庇护所 · 三阶段激燃配乐。</p>
+        <p>3/5/7 人非对称 · 双地图（圣坛/5200 地下实验室）· 长墙铁门/可破坏门 · 6 名专属角色。</p>
+        <div class="seg seg2" id="boss-map"><button data-mp="sanctum" class="on">崩塌圣坛</button><button data-mp="lab">实验室</button></div>
         <div class="seg" id="boss-size"><button data-bm="boss3">3人 (~5分)</button><button data-bm="boss5" class="on">5人 (~7分)</button><button data-bm="boss7">7人 (~11分)</button></div>
         <div class="seg seg2" id="boss-side"><button data-bs="boss" class="on">扮演 Boss</button><button data-bs="cleaner">扮演清除者</button></div>
         <div class="seg seg2" id="boss-ai"><button data-pk="0" class="on">普通人机</button><button data-pk="1">巅峰人机</button></div>
@@ -107,12 +111,12 @@
         <button class="btn" id="btn-boss-create">创建 Boss 房</button>
       </article>
     </div>
-    <footer>v1.15.1 · 1219-2045 · 持续更新中 · 横屏体验更佳 · 桌面：WASD 移动 / 鼠标瞄准 / J·Q·E·R 出招</footer>
+    <footer>v1.16.0 · 1219-2109 · 持续更新中 · 横屏体验更佳 · 桌面：WASD 移动 / 鼠标瞄准 / J·Q·E·R 出招</footer>
   </div>
 </section>
 
 <div id="rotate"><div><b>请横屏游玩</b><span>旋转设备以获得最佳体验</span></div></div>
 <div id="toast"></div>
-<script type="module" src="./main.js?v=mxueu6eb"></script>
+<script type="module" src="./main.js?v=mxufp7cs"></script>
 </body>
 </html>

@@ -5,6 +5,7 @@ import { HEROES } from './shared/config/heroes/index.js';
 let lastHudKey = '';
 let lastBuffKey = '';
 let lastDroneKey = '';
+let lastLegendMap = '';
 
 export function updateBossUi(v, session, onPickBuff, onSwitchDrone, onCastTac) {
   const hud = document.getElementById('boss-hud');
@@ -13,6 +14,9 @@ export function updateBossUi(v, session, onPickBuff, onSwitchDrone, onCastTac) {
   const nextDroneBtn = document.getElementById('btn-next-drone');
   const tacBtn = document.getElementById('btn-tac');
   const ctlEl = document.getElementById('controls');
+  const tipEl = document.getElementById('boss-tip');
+  const helpBtn = document.getElementById('btn-boss-help');
+  const legendEl = document.getElementById('boss-legend');
   const bm = v && v.bm;
 
   if (!bm || (v.ph !== 'round' && v.ph !== 'countdown')) {
@@ -21,9 +25,52 @@ export function updateBossUi(v, session, onPickBuff, onSwitchDrone, onCastTac) {
     if (droneEl) droneEl.classList.add('hidden');
     if (nextDroneBtn) nextDroneBtn.classList.add('hidden');
     if (tacBtn) tacBtn.classList.add('hidden');
+    if (tipEl) tipEl.classList.add('hidden');
+    if (helpBtn) helpBtn.classList.add('hidden');
+    if (legendEl) legendEl.classList.add('hidden');
     if (ctlEl) ctlEl.classList.remove('recon-hide');
-    lastHudKey = ''; lastBuffKey = ''; lastDroneKey = '';
+    lastHudKey = ''; lastBuffKey = ''; lastDroneKey = ''; lastLegendMap = '';
     return;
+  }
+
+  // 开局 6 秒自动淡出阵营目标条（同步 35s 侦察期与实验室特性）
+  if (tipEl) {
+    const showTip = v.ph === 'round' && (v.rt || 0) < 6.5;
+    tipEl.classList.toggle('hidden', !showTip);
+    if (showTip) {
+      const isLab = bm.mp === 'lab';
+      tipEl.textContent = session.myTeam === 0
+        ? (isLab ? '前 35s 切 1~5 侦察机搜寻身份 · 降临后砸破防爆门/生化破口并摧毁核心' : '前 35s 切 1~5 侦察机搜寻身份 · 降临后砸墙破封并摧毁中心核心')
+        : (isLab ? '破译终端延长核心解锁 · 踩门旁开关落锁铁门挡住 Boss · 炮台/安全舱周旋击杀 Boss' : '探索地图破译终端延长时间 · 用炮台/安全庇护所周旋击杀 Boss');
+    }
+  }
+  // 小地图旁紧凑 ? 图例按钮（默认收起，点击展开/收起）
+  if (helpBtn && legendEl) {
+    helpBtn.classList.remove('hidden');
+    if (!helpBtn._bound) {
+      helpBtn._bound = true;
+      helpBtn.addEventListener('click', () => legendEl.classList.toggle('hidden'));
+    }
+    const mp = bm.mp || 'sanctum';
+    if (lastLegendMap !== mp) {
+      lastLegendMap = mp;
+      legendEl.innerHTML = mp === 'lab'
+        ? '<b>地下实验室 · 机关图例</b>'
+          + '<div class="lg-row"><i style="background:#22d3ee"></i>重型铁门：踩开关封路 6s</div>'
+          + '<div class="lg-row"><i style="background:#fb923c"></i>可破坏防爆门/玻璃墙：打碎开捷径</div>'
+          + '<div class="lg-row"><i style="background:#38bdf8"></i>破译台：停留破译镇压核心(+45s)</div>'
+          + '<div class="lg-row"><i style="background:#f97316"></i>粒子炮台：停留 3.5s 轰击 Boss</div>'
+          + '<div class="lg-row"><i style="background:#06b6d4"></i>液氮罐：打爆释放冰雾+减速</div>'
+          + '<div class="lg-row"><i style="background:#d946ef"></i>生化破口：打破涌出深渊实验体</div>'
+          + '<div class="lg-row"><i style="background:#34d399"></i>西南安全舱：清除者快速回血</div>'
+        : '<b>崩塌圣坛 · 机关图例</b>'
+          + '<div class="lg-row"><i style="background:#38bdf8"></i>破译台：停留破译镇压核心(+45s)</div>'
+          + '<div class="lg-row"><i style="background:#fb923c"></i>轨道炮台：停留 3.5s 轰击 Boss</div>'
+          + '<div class="lg-row"><i style="background:#f97316"></i>熔核晶柱：打爆范围爆震眩晕</div>'
+          + '<div class="lg-row"><i style="background:#d946ef"></i>边缘封印墙：打破释放深渊怪</div>'
+          + '<div class="lg-row"><i style="background:#fbbf24"></i>过载圣坛：抢踩回血+增伤/充能</div>'
+          + '<div class="lg-row"><i style="background:#34d399"></i>西南庇护所：清除者快速回血</div>';
+    }
   }
 
   const isBossMe = session.myTeam === 0;

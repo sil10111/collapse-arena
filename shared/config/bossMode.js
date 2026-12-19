@@ -239,9 +239,9 @@ export const TACTICAL_BY_ID = Object.fromEntries([...BOSS_TACTICALS, ...CLEANER_
 export const DEFAULT_BOSS_TAC = 'fortify_wall';
 export const DEFAULT_CLEANER_TAC = 'wall_breaker';
 
-// 开局 80 秒侦察潜伏期 + 5 台可切换侦察机器人 + 4 座轨道炮台 + 9 台核心破译台（单局最多破译 6 台）
+// 开局 35 秒侦察潜伏期 + 5 台可切换侦察机器人 + 4 座轨道炮台 + 9 台核心破译台（单局最多破译 6 台）
 export const BOSS_EXT = {
-  reconDur: 80,             // 开局前 80 秒 Boss 不刷新，由 5 台侦察机器人搜寻
+  reconDur: 35,             // 开局前 35 秒 Boss 不刷新，由 5 台侦察机器人搜寻
   droneHp: 350,
   droneSpeed: 380,
   droneRadius: 18,

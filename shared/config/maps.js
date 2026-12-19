@@ -1,3 +1,4 @@
+import { BOSS_LAB } from './bossLab.js';
 import { RIFT, RIFT_WALLS, RIFT_ROCKS, RIFT_BRUSH } from './rift.js';
 // 地图配置：所有数值都可在此调整
 // 坐标系：场地中心 (0,0)，x 向右、y 向下，单位为像素（px）
@@ -127,6 +128,26 @@ MAPS.bossArena = {
   ],
   wallSlamMinSpeed: 350,
   shrink: [{ from: 0, to: 1e9, r0: 2100, r1: 2100, dps: 0 }],
+  zoneTickInterval: 0.5,
+  rune: { name: '锋芒符文', spawnAt: 1e9, x: 0, y: 0, pickupRadius: 40, duration: 8, dmgBonus: 0.15, speedBonus: 0.12 },
+};
+
+// Boss 讨伐第二张大地图「实验室」：5200×4200 多层地下科研设施（26 段承重长墙 + 8 重型铁门 + 8 可破坏防爆门 + 6 可破坏玻璃隔墙 + 西南图外安全舱）
+MAPS.bossLab = {
+  id: 'bossLab',
+  bossMapId: 'lab',
+  name: '地下实验室',
+  rect: { hw: BOSS_LAB.rect.hw, hh: BOSS_LAB.rect.hh },
+  radius: 3400,
+  center: { x: 0, y: 0 },
+  sanctuary: { ...BOSS_LAB.sanctuary },
+  spawns: [{ x: 0, y: 0 }, { x: -1950, y: 1550 }],
+  spawnSpacing: 110,
+  pillars: [],
+  rectWalls: BOSS_LAB.rectWalls.map(w => ({ ...w })),
+  brush: BOSS_LAB.brush.map(b => ({ ...b })),
+  wallSlamMinSpeed: 350,
+  shrink: [{ from: 0, to: 1e9, r0: 3400, r1: 3400, dps: 0 }],
   zoneTickInterval: 0.5,
   rune: { name: '锋芒符文', spawnAt: 1e9, x: 0, y: 0, pickupRadius: 40, duration: 8, dmgBonus: 0.15, speedBonus: 0.12 },
 };
