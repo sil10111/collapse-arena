@@ -97,7 +97,7 @@ export function startBossHero(w, u, slot, sk, dir, ax, ay, cd) {
 /** 推进前摇结束后的技能释放 */
 export function updateCastBoss(w, u, c, sk) {
   const rs = rScale(u);
-  const k = c.kind;
+  const k = (sk && sk.kind) || c.kind;
   const dir = { x: c.ax, y: c.ay };
   const ang0 = Math.atan2(dir.y, dir.x);
 

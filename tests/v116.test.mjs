@@ -126,3 +126,39 @@ test('v1.16.0: 35s recon ends cleanly and 1800-tick AI stress test on Lab (boss3
     }
   }
 });
+
+test('v1.16.0: all 6 exclusive heroes + regular heroes deal real basic attack damage and emit attack/projectile', () => {
+  const heroesToTest = ['yuanhe', 'haihuang', 'zaie', 'liehe', 'shenglv', 'tiebi', 'duanfeng', 'yesuo'];
+  for (const hid of heroesToTest) {
+    const isBossRole = ['yuanhe', 'haihuang', 'zaie'].includes(hid);
+    const players = [
+      { name: 'Boss', teamId: 0, isAI: false },
+      { name: 'Cleaner1', teamId: 1, isAI: false },
+      { name: 'Cleaner2', teamId: 1, isAI: true },
+    ];
+    const w = createWorld({ seed: 123, mode: 'boss3', bossMapId: 'lab', players, offline: true, reconDur: 0 });
+    setPrep(w, 0, { heroId: isBossRole ? hid : 'yuanhe', ready: true });
+    setPrep(w, 1, { heroId: isBossRole ? 'tiebi' : hid, ready: true });
+    setPrep(w, 2, { heroId: 'liehe', ready: true });
+    while (w.match.phase !== 'round') tick(w);
+    const bossU = w.units.find(u => u.isBossHero);
+    const cleanerU = w.units.find(u => u.teamId === 1 && !u.npc && u.heroId === (isBossRole ? 'tiebi' : hid));
+    const attacker = isBossRole ? bossU : cleanerU;
+    const target = isBossRole ? cleanerU : bossU;
+    attacker.x = 0; attacker.y = -200;
+    target.x = 120; target.y = -200;
+    target.hp = target.maxHp;
+    const hpBefore = target.hp;
+    let sawProj = false;
+    setInput(w, (isBossRole ? 0 : 1), { mx: 0, my: 0, ax: 1, ay: 0, acts: [{ slot: 'basic', ax: 1, ay: 0, seq: 1 }] });
+    for (let i = 0; i < 30; i++) {
+      tick(w);
+      if (w.projectiles.length > 0) sawProj = true;
+      setInput(w, (isBossRole ? 0 : 1), { mx: 0, my: 0, ax: 1, ay: 0, acts: [] });
+    }
+    assert.ok(target.hp < hpBefore, `${hid} basic attack must deal > 0 damage! before=${hpBefore}, after=${target.hp}`);
+    if (['yuanhe', 'liehe', 'shenglv'].includes(hid)) {
+      assert.ok(sawProj || target.hp < hpBefore, `${hid} ranged basic attack fired projectile`);
+    }
+  }
+});

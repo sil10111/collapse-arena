@@ -407,7 +407,7 @@ export function drawAimBoss(rnd, u, aim) {
   if (!BOSS_HERO_IDS.has(u.h)) return false;
   const hero = HEROES[u.h];
   if (!hero) return false;
-  const sk = hero.skills.find(x => x.slot === aim.slot);
+  const sk = aim.slot === 'basic' ? hero.basic : hero.skills.find(x => x.slot === aim.slot);
   if (!sk) return false;
   const ctx = rnd.ctx, s = rnd.cam.s, p = rnd.ws(u.x, u.y);
   const rs = u.rs || 1;
@@ -420,7 +420,27 @@ export function drawAimBoss(rnd, u, aim) {
   ctx.strokeStyle = hexA(col, 0.9);
   ctx.fillStyle = hexA(col, 0.16);
 
-  if (sk.kind === 'crossLaser') {
+  if (sk.kind === 'corePulse') {
+    const rng = (sk.range || 560) * rs * s, sp = sk.spread || 0.34;
+    ctx.setLineDash([8, 6]); ctx.strokeStyle = hexA(col, 0.35);
+    ctx.beginPath(); ctx.arc(p.x, p.y, rng, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+    ctx.strokeStyle = hexA(col, 0.9); ctx.lineWidth = 3;
+    for (let i = -1; i <= 1; i++) {
+      const a = ang + i * sp;
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + Math.cos(a) * rng, p.y + Math.sin(a) * rng); ctx.stroke();
+    }
+  } else if (sk.kind === 'pierceShot' || sk.kind === 'healBolt') {
+    const rng = (sk.range || 580) * rs * s, w = Math.max(14, (sk.width || 12) * rs) * s;
+    ctx.setLineDash([8, 6]); ctx.strokeStyle = hexA(col, 0.35);
+    ctx.beginPath(); ctx.arc(p.x, p.y, rng, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+    ctx.strokeStyle = hexA(col, 0.9); ctx.fillStyle = hexA(col, 0.16);
+    ctx.translate(p.x, p.y); ctx.rotate(ang);
+    ctx.fillRect(0, -w / 2, rng, w); ctx.strokeRect(0, -w / 2, rng, w);
+  } else if (sk.kind === 'boneScythe' || sk.kind === 'rendClaw' || sk.kind === 'shieldBash') {
+    const rad = (sk.range || 175) * rs * s, half = (sk.arc || 1.6) * 0.5;
+    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.arc(p.x, p.y, rad, ang - half, ang + half); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+  } else if (sk.kind === 'crossLaser') {
     const len = (sk.length || 560) * rs * s, w = (sk.width || 32) * rs * s;
     for (let i = 0; i < 4; i++) {
       const a = ang + i * Math.PI / 2;
