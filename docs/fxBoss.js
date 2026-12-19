@@ -447,4 +447,139 @@ export function drawBossUnitBody(rnd, u, p, R, t, st) {
     ctx.strokeRect(-R * 0.62, -R * 0.62, R * 1.24, R * 1.24);
     ctx.beginPath(); ctx.arc(0, 0, R * 0.34, 0, TAU); ctx.fillStyle = '#ff2a4b'; ctx.fill();
   } else if (u.h === 'haihuang') {
-    ctx.beginPath();
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + t * 0.8; ctx[i ? 'lineTo' : 'moveTo'](Math.cos(a) * R, Math.sin(a) * R); }
+    ctx.closePath(); ctx.fillStyle = '#0c1f2e'; ctx.fill(); ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 3 * s; ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, R * 0.35, 0, TAU); ctx.fillStyle = '#7dd3fc'; ctx.fill();
+  } else if (u.h === 'zaie') {
+    ctx.beginPath(); ctx.arc(0, 0, R, 0, TAU); ctx.fillStyle = '#240b08'; ctx.fill();
+    ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 3.5 * s; ctx.stroke();
+    ctx.rotate(-t * 1.6);
+    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * R * 1.15, Math.sin(a) * R * 1.15); ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 3 * s; ctx.stroke(); }
+  } else if (u.h === 'liehe') {
+    ctx.rotate(u.f);
+    ctx.beginPath(); ctx.moveTo(R * 1.25, 0); ctx.lineTo(-R * 0.85, -R * 0.8); ctx.lineTo(-R * 0.45, 0); ctx.lineTo(-R * 0.85, R * 0.8); ctx.closePath();
+    ctx.fillStyle = '#064e3b'; ctx.fill(); ctx.strokeStyle = '#34d399'; ctx.lineWidth = 2.5 * s; ctx.stroke();
+  } else if (u.h === 'shenglv') {
+    ctx.beginPath(); ctx.arc(0, 0, R, 0, TAU); ctx.fillStyle = '#1e293b'; ctx.fill();
+    ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2.5 * s; ctx.stroke();
+    ctx.strokeStyle = '#fef08a'; ctx.lineWidth = 2 * s;
+    ctx.beginPath(); ctx.moveTo(-R * 0.5, 0); ctx.lineTo(R * 0.5, 0); ctx.moveTo(0, -R * 0.5); ctx.lineTo(0, R * 0.5); ctx.stroke();
+  } else if (u.h === 'tiebi') {
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; ctx[i ? 'lineTo' : 'moveTo'](Math.cos(a) * R, Math.sin(a) * R); }
+    ctx.closePath(); ctx.fillStyle = '#1e3a5f'; ctx.fill(); ctx.strokeStyle = '#60a5fa'; ctx.lineWidth = 3 * s; ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, R * 0.4, 0, TAU); ctx.fillStyle = '#93c5fd'; ctx.fill();
+  }
+  ctx.restore();
+  return true;
+}
+
+export function drawBossUnitExtras(r, u, p, t) {
+  const ctx = r.ctx, s = r.cam.s;
+  if (u.ib && !u.dead) {
+    // Boss 巨型霸体光环
+    ctx.save();
+    ctx.beginPath(); ctx.arc(p.x, p.y, (u.r + 12 + Math.sin(t * 5) * 4) * s, 0, TAU);
+    ctx.strokeStyle = 'rgba(255,42,75,0.55)'; ctx.lineWidth = 3 * s; ctx.stroke();
+    ctx.restore();
+  }
+  if (u.sw) {
+    // 铁壁力场拦截盾
+    const cx = u.x + u.sw.ax * u.sw.dist, cy = u.y + u.sw.ay * u.sw.dist;
+    const px = -u.sw.ay * u.sw.hw, py = u.sw.ax * u.sw.hw;
+    const a = r.ws(cx - px, cy - py), b = r.ws(cx + px, cy + py);
+    ctx.save(); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+    ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 8 * s; ctx.lineCap = 'round'; ctx.stroke();
+    ctx.strokeStyle = '#e0f2fe'; ctx.lineWidth = 3 * s; ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/** 清除者视角 580px 主视野外柔和径向战争迷雾压暗遮罩 */
+export function drawCleanerVisionFog(r, state, mySlot) {
+  const me = state.u && state.u.find(u => u.s === mySlot && !u.dead);
+  if (!me || me.tm !== 1) return;
+  const ctx = r.ctx, s = r.cam.s, p = r.ws(me.x, me.y);
+  const vr = BOSS_EXT.cleanerVision * s;
+  ctx.save();
+  const g = ctx.createRadialGradient(p.x, p.y, vr * 0.72, p.x, p.y, vr * 1.18);
+  g.addColorStop(0, 'rgba(4,8,18,0)');
+  g.addColorStop(0.75, 'rgba(4,8,18,0.38)');
+  g.addColorStop(1, 'rgba(4,8,18,0.72)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, r.W, r.H);
+  ctx.restore();
+}
+
+/** 左下/左上圆形 Boss 模式小地图（Boss 全图地形已知 vs 清除者 32x32 团队共享探索迷雾） */
+export function drawBossMinimap(r, state, mySlot, t) {
+  const bm = state.bm;
+  if (!bm) return;
+  const ctx = r.ctx;
+  const me = state.u && state.u.find(u => u.s === mySlot);
+  const isBossView = me ? me.tm === 0 : (state.pl && state.pl[mySlot] && state.pl[mySlot].tm === 0);
+  const mr = Math.min(78, Math.max(54, Math.min(r.W, r.H) * 0.11));
+  const cx = mr + 14, cy = Math.min(r.H - mr - 14, 108 + mr);
+  const sc = mr / 2200;
+  const tx = wx => cx + wx * sc, ty = wy => cy + wy * sc;
+  const vis = (wx, wy) => isBossView || isExplored(bm, wx, wy);
+
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, mr + 3, 0, TAU);
+  ctx.fillStyle = 'rgba(6,10,20,0.86)'; ctx.fill();
+  ctx.strokeStyle = isBossView ? 'rgba(255,42,75,0.65)' : 'rgba(52,211,153,0.65)'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, mr, 0, TAU); ctx.clip();
+
+  // 清除者视角：绘制未探索区域的暗色战争迷雾底
+  if (!isBossView && bm.fg) {
+    ctx.fillStyle = 'rgba(2,6,16,0.92)';
+    ctx.fillRect(cx - mr, cy - mr, mr * 2, mr * 2);
+    const cellW = (4400 / 32) * sc;
+    ctx.fillStyle = 'rgba(30,41,59,0.55)';
+    for (let gy = 0; gy < 32; gy++) {
+      for (let gx = 0; gx < 32; gx++) {
+        const idx = gy * 32 + gx;
+        const nib = parseInt(bm.fg[idx >> 2] || '0', 16);
+        if (nib & (8 >> (idx & 3))) {
+          ctx.fillRect(tx(-2200 + gx * (4400 / 32)), ty(-2200 + gy * (4400 / 32)), cellW + 0.6, cellW + 0.6);
+        }
+      }
+    }
+  }
+
+  // 安全庇护所（仅对清除者显示内部）
+  const scfg = BOSS_MODE.sanctuary;
+  if (!isBossView) {
+    ctx.beginPath(); ctx.arc(tx(scfg.x), ty(scfg.y), scfg.r * sc, 0, TAU);
+    ctx.fillStyle = 'rgba(16,185,129,0.38)'; ctx.fill();
+  }
+  // 墙体（仅已探索区域显示）
+  for (const wl of bm.wl || []) {
+    if (wl.br || !vis(wl.x, wl.y)) continue;
+    ctx.beginPath(); ctx.arc(tx(wl.x), ty(wl.y), Math.max(2, wl.r * sc), 0, TAU);
+    ctx.fillStyle = wl.sl ? '#a855f7' : '#94a3b8'; ctx.fill();
+  }
+  // 9 座破译台
+  for (const ci of bm.ci || []) {
+    if (!vis(ci.x, ci.y)) continue;
+    ctx.fillStyle = ci.dn ? '#34d399' : ci.lk ? '#475569' : '#38bdf8';
+    ctx.fillRect(tx(ci.x) - 2, ty(ci.y) - 2, 4, 4);
+  }
+  // 4 座炮台
+  for (const tu of bm.tu || []) {
+    if (!vis(tu.x, tu.y)) continue;
+    ctx.fillStyle = '#fb923c'; ctx.fillRect(tx(tu.x) - 2, ty(tu.y) - 2, 4, 4);
+  }
+  // 地图中心稳定核心（双方始终已知）
+  ctx.beginPath(); ctx.arc(tx(0), ty(0), 5, 0, TAU);
+  ctx.fillStyle = bm.core && bm.core.ul ? '#facc15' : '#38bdf8'; ctx.fill();
+  // 单位点位
+  for (const u of state.u || []) {
+    if (u.dead || u.hid || u.st || u.wl || u.cr) continue;
+    if (!isBossView && u.ib && !bm.sc && me && Math.hypot(u.x - me.x, u.y - me.y) > BOSS_EXT.cleanerVision + 80) continue;
+    if (isBossView && u.tm === 1 && u.sf) continue;
+    ctx.beginPath(); ctx.arc(tx(u.x), ty(u.y), u.ib ? 4.5 : u.s === mySlot ? 3.5 : 2.5, 0, TAU);
+    ctx.fillStyle = u.ib ? '#ff2a4b' : u.s === mySlot ? '#fef08a' : u.tm === 1 ? '#34d399' : '#f43f5e';
+    ctx.fill();
+  }
+  ctx.restore();
+}

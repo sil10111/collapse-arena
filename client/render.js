@@ -914,3 +914,128 @@ export class Renderer {
     for (let i = 0; i < 3; i++) {
       const x = x0 + i * (segW + gap), k = Math.max(0, Math.min(1, rs - i));
       ctx.fillStyle = 'rgba(2,6,23,0.85)'; ctx.fillRect(x - 1, y - 1, segW + 2, h + 2);
+      ctx.fillStyle = full ? `rgba(253,224,71,${0.85 + 0.15 * Math.sin(t * 0.012)})` : u.dt ? '#f472b6' : k >= 1 ? '#f59e0b' : 'rgba(245,158,11,0.55)';
+      if (k > 0) ctx.fillRect(x, y, segW * k, h);
+    }
+    ctx.shadowBlur = 0;
+    if (u.dt) {   // 吞噬倒计时（对手也能看到自己被吞与剩余时间）
+      const sk = HEROES.tuntian.skills[1];
+      const left = Math.max(0, Math.min(sk.maxHold - (u.dT || 0), Math.max(rs / sk.drain, sk.minHold - (u.dT || 0))));
+      const tg = state && state.u.find(x => x.id === u.dt), mine = tg && tg.id === me.unitId;
+      ctx.font = '800 12px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(2,6,23,0.9)';
+      const txt = (mine ? '你被吞噬 ' : '吞噬中 ') + left.toFixed(1) + 's';
+      ctx.strokeText(txt, cx, y - 26); ctx.fillStyle = mine ? '#fda4af' : '#f9a8d4'; ctx.fillText(txt, cx, y - 26);
+      const p = this.ws(u.x, u.y), R = (u.r * 1.3 + 16) * this.cam.s;
+      ctx.beginPath(); ctx.arc(p.x, p.y, R, -Math.PI / 2, -Math.PI / 2 + TAU * Math.min(1, left / sk.maxHold)); ctx.strokeStyle = 'rgba(244,114,182,0.9)'; ctx.lineWidth = 3; ctx.stroke();
+    }
+  }
+
+  drawFx(t) {
+    const ctx = this.ctx, s = this.cam.s;
+    this.fx = this.fx.filter(f => t - f.t0 < f.dur);
+    for (const f of this.fx) {
+      const k = (t - f.t0) / f.dur, p = this.ws(f.x, f.y);
+      if (f.type === 'slash') {
+        const h = f.cone * Math.PI / 360, a0 = f.ang - h, sweep = h * 2;
+        const head = a0 + sweep * Math.min(1, k * 2.2);
+        ctx.beginPath(); ctx.arc(p.x, p.y, f.r * s * (0.85 + 0.15 * k), Math.max(a0, head - sweep * 0.7), head);
+        ctx.strokeStyle = hexA(f.col, (1 - k) * 0.95); ctx.lineWidth = (f.big ? 9 : 5) * (1 - k * 0.5); ctx.lineCap = 'round'; ctx.stroke();
+        ctx.beginPath(); ctx.arc(p.x, p.y, f.r * s * 0.7, Math.max(a0, head - sweep * 0.5), head);
+        ctx.strokeStyle = hexA('#f8fafc', (1 - k) * 0.6); ctx.lineWidth = 2; ctx.stroke();
+      } else if (f.type === 'ring') {
+        ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(0, (f.r0 + (f.r1 - f.r0) * easeOut(Math.max(0, k))) * s), 0, TAU);
+        ctx.strokeStyle = hexA(f.col, 1 - k); ctx.lineWidth = (f.lw || 3) * (1 - k * 0.6); ctx.stroke();
+      } else if (f.type === 'spark') {
+        ctx.strokeStyle = hexA(f.col, 1 - k); ctx.lineWidth = 2;
+        for (let i = 0; i < 6; i++) {
+          const a = f.seed + i * TAU / 6, r0 = 6 + 26 * k, r1 = r0 + 10 * (1 - k);
+          ctx.beginPath(); ctx.moveTo(p.x + Math.cos(a) * r0 * s, p.y + Math.sin(a) * r0 * s); ctx.lineTo(p.x + Math.cos(a) * r1 * s, p.y + Math.sin(a) * r1 * s); ctx.stroke();
+        }
+      } else if (f.type === 'trail') {   // 闪现残影 + 金色冲刺条
+        const p0 = this.ws(f.x0, f.y0), p1 = this.ws(f.x1, f.y1);
+        ctx.strokeStyle = hexA(f.col, 0.55 * (1 - k)); ctx.lineWidth = 10 * s * (1 - k * 0.5); ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+        for (let i = 0; i <= 5; i++) { const q = { x: p0.x + (p1.x - p0.x) * i / 5, y: p0.y + (p1.y - p0.y) * i / 5 }; ctx.beginPath(); ctx.arc(q.x, q.y, 24 * s, 0, TAU); ctx.fillStyle = hexA(f.col, 0.2 * (1 - k) * (0.3 + i / 5)); ctx.fill(); ctx.strokeStyle = hexA(f.col, 0.6 * (1 - k) * (0.3 + i / 5)); ctx.lineWidth = 1.5; ctx.stroke(); }
+      } else if (f.type === 'redirect') {   // 技能改向指示：旧位置 -> 新位置 + 新朝向射线
+        const p0 = this.ws(f.x0, f.y0), p1 = this.ws(f.x, f.y), a = 1 - k;
+        ctx.setLineDash([8, 6]); ctx.strokeStyle = hexA('#fbbf24', 0.9 * a); ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke(); ctx.setLineDash([]);
+        const L = (60 + 260 * easeOut(Math.min(1, k * 2.5))) * s;
+        ctx.strokeStyle = hexA('#fde68a', a); ctx.lineWidth = 4; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(p1.x + f.ax * 34 * s, p1.y + f.ay * 34 * s); ctx.lineTo(p1.x + f.ax * L, p1.y + f.ay * L); ctx.stroke();
+        const hx = p1.x + f.ax * L, hy = p1.y + f.ay * L, nx = -f.ay, ny = f.ax;
+        ctx.beginPath(); ctx.moveTo(hx + f.ax * 12, hy + f.ay * 12); ctx.lineTo(hx + nx * 8, hy + ny * 8); ctx.lineTo(hx - nx * 8, hy - ny * 8); ctx.closePath(); ctx.fillStyle = hexA('#fde68a', a); ctx.fill();
+        ctx.beginPath(); ctx.arc(p1.x, p1.y, (30 + 34 * easeOut(k)) * s, 0, TAU); ctx.strokeStyle = hexA('#fbbf24', a); ctx.lineWidth = 3; ctx.stroke();
+      } else if (f.type === 'spitArc') {   // 吐出抛物线
+        const p0 = this.ws(f.x0, f.y0), p1 = this.ws(f.x1, f.y1);
+        ctx.setLineDash([7, 6]); ctx.strokeStyle = hexA('#f472b6', 0.8 * (1 - k)); ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.quadraticCurveTo((p0.x + p1.x) / 2, (p0.y + p1.y) / 2 - 120 * s, p1.x, p1.y); ctx.stroke(); ctx.setLineDash([]);
+      } else if (f.type === 'beam') {   // 天穹裁决：光柱
+        const p0 = this.ws(f.x0, f.y0), p1 = this.ws(f.x1, f.y1), W = f.w * s * (1 - k * 0.6);
+        ctx.lineCap = 'round';
+        for (const [lw, a, c2] of [[W * 1.5, 0.18, '#fde68a'], [W, 0.45, '#fbbf24'], [W * 0.45, 0.85, '#fef3c7'], [W * 0.15, 1, '#ffffff']]) { ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.strokeStyle = hexA(c2, a * (1 - k)); ctx.lineWidth = Math.max(1, lw); ctx.stroke(); }
+        ctx.lineCap = 'butt';
+      } else if (f.type === 'tshot') {   // 防御塔射击
+        const p0 = this.ws(f.x0, f.y0), p1 = this.ws(f.x1, f.y1);
+        ctx.strokeStyle = hexA(f.h ? '#f87171' : '#fde68a', 1 - k); ctx.lineWidth = (f.h ? 5 : 3) * (1 - k * 0.5); ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke(); ctx.lineCap = 'butt';
+        ctx.beginPath(); ctx.arc(p1.x, p1.y, (10 + 20 * k) * s, 0, TAU); ctx.strokeStyle = hexA('#fde68a', 1 - k); ctx.lineWidth = 2; ctx.stroke();
+      } else if (f.type === 'flash') {
+        ctx.beginPath(); ctx.arc(p.x, p.y, f.r * s, 0, TAU); ctx.fillStyle = hexA(f.col, 0.35 * (1 - k)); ctx.fill();
+      }
+    }
+  }
+
+  drawNums(t) {
+    const ctx = this.ctx;
+    this.nums = this.nums.filter(n => t - n.t0 < n.dur);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const n of this.nums) {
+      const k = (t - n.t0) / n.dur;
+      const p = this.ws(n.x, n.y);
+      const pop = k < 0.15 ? 0.7 + k / 0.15 * 0.5 : 1.2 - Math.min(0.2, (k - 0.15));
+      const size = n.size * pop;
+      const yy = p.y - 30 - k * 38 + n.dy;
+      ctx.font = `800 ${size.toFixed(1)}px system-ui`;
+      ctx.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1;
+      ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(2,6,23,0.9)'; ctx.strokeText(n.text, p.x + n.dx, yy);
+      ctx.fillStyle = n.col; ctx.fillText(n.text, p.x + n.dx, yy);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  drawDebug(state) {
+    const ctx = this.ctx, s = this.cam.s;
+    ctx.lineWidth = 1;
+    for (const u of state.u) {
+      if (u.dead) continue;
+      const p = this.ws(u.x, u.y), hero = HEROES[u.h];
+      ctx.strokeStyle = 'rgba(34,197,94,0.9)'; ctx.beginPath(); ctx.arc(p.x, p.y, u.r * s, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = 'rgba(34,197,94,0.35)'; ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.arc(p.x, p.y, hero.basic.range * s, 0, TAU); ctx.stroke();
+      if (hero.skills[1].counterRadius) { ctx.beginPath(); ctx.arc(p.x, p.y, hero.skills[1].counterRadius * s, 0, TAU); ctx.stroke(); }
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(34,197,94,0.9)'; ctx.font = '10px monospace'; ctx.textAlign = 'left';
+      ctx.fillText(`(${Math.round(u.x)},${Math.round(u.y)}) v${u.ms}`, p.x + u.r * s + 4, p.y + 14);
+    }
+    for (const pl of MAPS.shatterRing.pillars) { const q = this.ws(pl.x, pl.y); ctx.strokeStyle = 'rgba(34,197,94,0.6)'; ctx.beginPath(); ctx.arc(q.x, q.y, pl.r * s, 0, TAU); ctx.stroke(); }
+  }
+}
+
+export function easeOut(k) { return 1 - (1 - k) * (1 - k); }
+/** 光束长度：被石柱截断（与引擎一致） */
+function beamLen(x0, y0, dx, dy, len) {
+  let out = len;
+  for (const pl of MAPS.shatterRing.pillars) {
+    const t = (pl.x - x0) * dx + (pl.y - y0) * dy, cx = x0 + dx * Math.max(0, Math.min(len, t)), cy = y0 + dy * Math.max(0, Math.min(len, t));
+    if (Math.hypot(pl.x - cx, pl.y - cy) <= pl.r) { let s = 0; while (s < len && Math.hypot(x0 + dx * s - pl.x, y0 + dy * s - pl.y) > pl.r) s += 4; out = Math.min(out, s); }
+  }
+  return out;
+}
+export function hexA(hex, a) {
+  if (hex.startsWith('rgba')) return hex;
+  const h = hex.replace('#', '');
+  const n = parseInt(h.length === 3 ? h.split('').map(c => c + c).join('') : h, 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${Math.max(0, Math.min(1, a)).toFixed(3)})`;
+}
+export const COLORS = C;
